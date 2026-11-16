@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   chatRequestSchema,
+  habitToggleSchema,
   preferenceUpdateSchema,
   taskDraftSchema,
   taskUpdateSchema,
@@ -83,5 +84,18 @@ describe('chatRequestSchema', () => {
         targetDate: 'tomorrow',
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('habitToggleSchema', () => {
+  it('兼容旧切换调用，也支持指定目标状态', () => {
+    expect(habitToggleSchema.safeParse({ date: '2026-11-16' }).success).toBe(true);
+    expect(habitToggleSchema.safeParse({ date: '2026-11-16', checked: true }).success).toBe(true);
+    expect(habitToggleSchema.safeParse({ date: '2026-11-16', checked: false }).success).toBe(true);
+  });
+
+  it('拒绝非布尔 checked 与非法日期', () => {
+    expect(habitToggleSchema.safeParse({ date: '2026-11-16', checked: 'yes' }).success).toBe(false);
+    expect(habitToggleSchema.safeParse({ date: 'today', checked: true }).success).toBe(false);
   });
 });

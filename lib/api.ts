@@ -242,12 +242,16 @@ export function deleteHabit(id: string): Promise<{ id: string }> {
   return requestJson<{ id: string }>(`/api/habits/${id}`, { method: 'DELETE' });
 }
 
-/** 切换某天的打卡，返回切换后的状态 */
-export function toggleHabitCheck(id: string, date: string): Promise<{ checked: boolean }> {
+/** 切换某天的打卡；checked 传入目标状态时幂等，省略时保持旧的切换语义 */
+export function toggleHabitCheck(
+  id: string,
+  date: string,
+  checked?: boolean,
+): Promise<{ checked: boolean }> {
   return requestJson<{ checked: boolean }>(`/api/habits/${id}/toggle`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ date }),
+    body: JSON.stringify(checked === undefined ? { date } : { date, checked }),
   });
 }
 

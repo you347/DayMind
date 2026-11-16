@@ -146,8 +146,11 @@ export const habitCreateSchema = z.object({
 /** PATCH /api/habits/[id] 允许的字段 */
 export const habitUpdateSchema = habitCreateSchema.partial();
 
-/** POST /api/habits/[id]/toggle 的请求体：切换某天打卡 */
-export const habitToggleSchema = z.object({ date: dateKeySchema });
+/** POST /api/habits/[id]/toggle 的请求体：切换某天打卡，checked 可指定目标状态 */
+export const habitToggleSchema = z.object({
+  date: dateKeySchema,
+  checked: z.boolean().optional(),
+});
 
 /** 前端 -> /api/tasks/[id]/subtasks 的创建请求 */
 export const subtaskCreateSchema = z.object({

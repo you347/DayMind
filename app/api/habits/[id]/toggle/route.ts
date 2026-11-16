@@ -8,7 +8,10 @@ export const dynamic = 'force-dynamic';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-/** 切换某天的打卡：已打卡则取消，未打卡则记上 */
+/**
+ * 打卡接口：传入 checked 时幂等设置目标状态（重复请求结果一致）；
+ * 不传 checked 时保留旧的切换语义，兼容已有调用方。
+ */
 export async function POST(request: Request, context: RouteContext): Promise<NextResponse> {
   const { id } = await context.params;
   const body = await readJsonBody(request);
@@ -20,17 +23,36 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     return fail(400, 'INVALID_HABIT_CHECK', `打卡参数不合法：${issue?.message ?? ''}`.trim());
   }
 
-  const { date } = parsed.data;
+  const { date, checked } = parsed.data;
   try {
-    const existing = await prisma.habitCheck.findUnique({
-      where: { habitId_date: { habitId: id, date } },
-    });
-    if (existing) {
-      await prisma.habitCheck.delete({ where: { id: existing.id } });
-      return ok({ checked: false });
+    const habit = await prisma.habit.findUnique({ where: { id }, select: { id: true } });
+    if (!habit) {
+      return fail(404, 'HABIT_NOT_FOUND', '习惯不存在或已被删除');
     }
-    await prisma.habitCheck.create({ data: { habitId: id, date } });
-    return ok({ checked: true });
+
+    if (checked === undefined) {
+      const existing = await prisma.habitCheck.findUnique({
+        where: { habitId_date: { habitId: id, date } },
+      });
+      if (existing) {
+        await prisma.habitCheck.delete({ where: { id: existing.id } });
+        return ok({ checked: false });
+      }
+      await prisma.habitCheck.create({ data: { habitId: id, date } });
+      return ok({ checked: true });
+    }
+
+    if (checked) {
+      await prisma.habitCheck.upsert({
+        where: { habitId_date: { habitId: id, date } },
+        update: {},
+        create: { habitId: id, date },
+      });
+      return ok({ checked: true });
+    }
+
+    await prisma.habitCheck.deleteMany({ where: { habitId: id, date } });
+    return ok({ checked: false });
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') {
       return fail(404, 'HABIT_NOT_FOUND', '习惯不存在或已被删除');

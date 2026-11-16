@@ -126,7 +126,8 @@ export default function HabitsView() {
       ),
     );
     try {
-      await toggleHabitCheck(habit.id, date);
+      // 传目标状态而不是 toggle，网络重试或重复点击不会来回翻转
+      await toggleHabitCheck(habit.id, date, !checked);
     } catch (cause) {
       setHabits(previous);
       console.error('[habits] toggle failed', cause);
