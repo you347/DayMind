@@ -276,7 +276,7 @@ export default function HabitsView() {
                   type="button"
                   aria-label={`删除习惯：${habit.name}`}
                   onClick={() => void handleDelete(habit)}
-                  className="p-2 rounded-xl text-slate-200 hover:text-rose-500 hover:bg-rose-50 transition-colors opacity-0 group-hover:opacity-100 shrink-0"
+                  className="p-2 rounded-xl text-slate-200 hover:text-rose-500 hover:bg-rose-50 focus-visible:text-rose-500 transition-colors opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 shrink-0"
                 >
                   <Trash2 size={15} />
                 </button>

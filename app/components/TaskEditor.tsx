@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Circle, Plus, Trash2, X } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { todayKey } from '../../lib/date';
@@ -66,6 +66,7 @@ function TaskEditorForm({ task, defaultDate }: { task?: TaskData; defaultDate: s
   const [saving, setSaving] = useState(false);
   const [subInput, setSubInput] = useState('');
   const [subBusy, setSubBusy] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const subtasks = task?.subtasks ?? [];
   const subDoneCount = subtasks.filter((item) => item.completed).length;
@@ -104,9 +105,37 @@ function TaskEditorForm({ task, defaultDate }: { task?: TaskData; defaultDate: s
     }
   };
 
+  // 打开时记住来源元素，关闭后把焦点还回去，避免键盘用户丢失位置
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    return () => previous?.focus();
+  }, []);
+
+  // Escape 关闭；Tab 在对话框内循环，避免焦点跑到背后的页面上
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeTaskEditor();
+      if (event.key === 'Escape') {
+        closeTaskEditor();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -175,6 +204,7 @@ function TaskEditorForm({ task, defaultDate }: { task?: TaskData; defaultDate: s
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="task-editor-title"
@@ -367,7 +397,7 @@ function TaskEditorForm({ task, defaultDate }: { task?: TaskData; defaultDate: s
                       type="button"
                       aria-label={`删除子任务：${subtask.title}`}
                       onClick={() => void handleDeleteSubtask(subtask.id)}
-                      className="shrink-0 p-1 rounded-lg text-slate-300 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100"
+                      className="shrink-0 p-1 rounded-lg text-slate-300 hover:text-rose-500 focus-visible:text-rose-500 transition-colors opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
                     >
                       <Trash2 size={14} />
                     </button>

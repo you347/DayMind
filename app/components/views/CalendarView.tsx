@@ -70,17 +70,9 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
               <ChevronRight size={18} />
             </button>
           </div>
-          <div className="flex bg-slate-100/80 backdrop-blur-md p-1 rounded-xl border border-white">
-            <button type="button" className="px-4 py-1.5 text-xs font-bold text-slate-400">
-              周
-            </button>
-            <button
-              type="button"
-              className="px-4 py-1.5 text-xs font-bold bg-white shadow-sm rounded-lg text-blue-600"
-            >
-              月
-            </button>
-          </div>
+          <span className="bg-slate-100/80 backdrop-blur-md px-4 py-1.5 rounded-xl border border-white text-xs font-bold text-blue-600">
+            月视图
+          </span>
         </header>
 
         <div className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[40px] p-8 shadow-sm">
@@ -109,7 +101,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
               return (
                 <div
                   key={key}
-                  className={`relative p-3 rounded-[24px] border border-transparent hover:border-blue-200 transition-all cursor-pointer group overflow-hidden ${
+                  className={`relative p-3 rounded-[24px] border border-transparent transition-all overflow-hidden ${
                     isToday ? 'bg-white shadow-md ring-1 ring-blue-500/10' : ''
                   }`}
                 >
@@ -138,8 +130,8 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
                       </button>
                     ))}
                     {dayTasks.length > 3 && (
-                      <div className="text-[9px] font-bold text-slate-400 pl-1">
-                        +{dayTasks.length - 3} more
+                      <div className="text-[9px] font-bold text-slate-500 pl-1">
+                        +{dayTasks.length - 3} 项
                       </div>
                     )}
                   </div>
@@ -159,7 +151,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
           className="mt-8 bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-8 rounded-2xl flex items-center gap-2 transition-all shadow-lg shadow-blue-200"
         >
           <Plus size={18} />
-          <span>New Event</span>
+          <span>新建任务</span>
         </button>
       </div>
 
@@ -168,8 +160,8 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
           <h3 className="text-xl font-black text-slate-800">
             {todayDate} 日 · 今天
           </h3>
-          <p className="text-xs text-slate-400 font-bold uppercase mt-1">
-            {todayTasks.length} events today
+          <p className="text-xs text-slate-500 font-bold uppercase mt-1">
+            今天 {todayTasks.length} 个任务
           </p>
         </div>
 
@@ -180,8 +172,8 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
             </div>
             <p className="text-[11px] text-slate-600 leading-relaxed italic">
               {todayTasks.length > 0
-                ? 'Your AI plan is ready. Focus on one task at a time and remember to take breaks.'
-                : 'No tasks for today yet. Try chatting with DayMind to generate a smart schedule.'}
+                ? '今日计划已就绪，一次只专注一件事，别忘了中途休息。'
+                : '今天还没有安排，可以和 DayMind 聊聊，让它帮你排一份计划。'}
             </p>
           </div>
           <div className="absolute top-0 right-0 w-24 h-24 bg-blue-50 rounded-full -mr-10 -mt-10 group-hover:scale-110 transition-transform" />
@@ -227,13 +219,13 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
               </div>
             ))
           ) : (
-            <div className="text-center py-8 text-slate-400 text-sm">No schedule for today.</div>
+            <div className="text-center py-8 text-slate-500 text-sm">今天还没有安排。</div>
           )}
         </div>
 
         <div className="mt-auto bg-white/40 rounded-[32px] p-6 border border-white">
           <div className="flex justify-between items-center mb-4">
-            <h4 className="font-bold text-slate-700 text-sm">To-Do Today</h4>
+            <h4 className="font-bold text-slate-700 text-sm">今日待办</h4>
             <button
               type="button"
               aria-label="新建今日任务"
@@ -254,7 +246,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
                 />
               ))
             ) : (
-              <li className="text-xs text-slate-400">Empty list</li>
+              <li className="text-xs text-slate-500">暂无可勾选任务</li>
             )}
           </ul>
         </div>

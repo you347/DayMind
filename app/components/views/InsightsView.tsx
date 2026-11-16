@@ -200,6 +200,7 @@ export default function InsightsView() {
                   className="flex-1 h-full flex flex-col items-center justify-end gap-2 group"
                 >
                   <div
+                    title={`${bar.hint} · ${bar.minutes > 0 ? `${bar.minutes} 分钟` : '无记录'}`}
                     className="w-full bg-gradient-to-t from-blue-500 to-blue-300 rounded-t-xl transition-all duration-500 group-hover:brightness-110 relative"
                     style={{
                       height: bar.minutes > 0
@@ -273,6 +274,11 @@ export default function InsightsView() {
                   className="flex-1 h-full flex flex-col items-center justify-end gap-1.5 group"
                 >
                   <div
+                    title={
+                      point.energy !== null
+                        ? `${point.hint} · 平均 ${point.energy}% · ${point.count} 次`
+                        : `${point.hint} · 无记录`
+                    }
                     className="w-full rounded-md bg-gradient-to-t from-indigo-400 to-indigo-200 transition-all duration-500 group-hover:brightness-110 relative"
                     style={{
                       height:

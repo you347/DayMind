@@ -42,46 +42,49 @@ interface ScheduleCardProps {
 export default function ScheduleCard({ task, active, index = 0, onClick, onToggle }: ScheduleCardProps) {
   return (
     <div
-      onClick={onClick}
       style={{
         animationDelay: `${Math.min(index, 8) * 60}ms`,
         animationFillMode: 'backwards',
       }}
-      className={`flex items-center justify-between p-4 rounded-[24px] border transition-all cursor-pointer group animate-in fade-in slide-in-from-bottom-2 duration-500 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] ${
+      className={`group flex items-center gap-2 rounded-[24px] border p-3.5 transition-all animate-in fade-in slide-in-from-bottom-2 duration-500 hover:-translate-y-0.5 hover:shadow-md ${
         active
           ? 'bg-white border-blue-200 shadow-md ring-2 ring-blue-50'
           : 'bg-white/60 border-slate-100 hover:bg-white'
       }`}
     >
-      <div className="flex items-center gap-4 min-w-0">
-        <button
-          type="button"
-          aria-label={task.completed ? `取消完成：${task.title}` : `完成：${task.title}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggle();
-          }}
-          className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center transition-all active:scale-90 ${
-            task.completed
-              ? 'bg-green-500 text-white shadow-inner'
-              : COLOR_MAP[task.color] ?? COLOR_MAP.blue
-          }`}
-        >
-          {task.completed ? (
-            <CheckCircle2 size={18} className="animate-in zoom-in duration-300" />
-          ) : (
-            ICONS[task.icon] ?? <Activity size={18} />
-          )}
-        </button>
-        <div className={`min-w-0 ${task.completed ? 'opacity-40' : ''}`}>
-          <div className="flex items-center gap-2">
-            <h4
-              className={`text-[15px] font-bold truncate ${
+      <button
+        type="button"
+        aria-label={task.completed ? `取消完成：${task.title}` : `完成：${task.title}`}
+        onClick={onToggle}
+        className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center transition-all active:scale-90 ${
+          task.completed
+            ? 'bg-green-500 text-white shadow-inner'
+            : COLOR_MAP[task.color] ?? COLOR_MAP.blue
+        }`}
+      >
+        {task.completed ? (
+          <CheckCircle2 size={18} className="animate-in zoom-in duration-300" />
+        ) : (
+          ICONS[task.icon] ?? <Activity size={18} />
+        )}
+      </button>
+
+      {/* 详情入口做成真实 button，卡片此前是 div+onClick，键盘完全无法打开 */}
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={`查看任务详情：${task.title}（${task.time}）`}
+        className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-[16px] text-left transition-transform active:scale-[0.99]"
+      >
+        <span className={`flex min-w-0 flex-col gap-0.5 ${task.completed ? 'opacity-40' : ''}`}>
+          <span className="flex min-w-0 items-center gap-2">
+            <span
+              className={`truncate text-[15px] font-bold ${
                 task.completed ? 'line-through text-slate-400' : 'text-slate-700'
               }`}
             >
               {task.title}
-            </h4>
+            </span>
             {task.priority && task.priority !== 'medium' && (
               <span
                 className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ${PRIORITY_MAP[task.priority]}`}
@@ -100,14 +103,16 @@ export default function ScheduleCard({ task, active, index = 0, onClick, onToggl
                 ☑ {task.subtasks.filter((item) => item.completed).length}/{task.subtasks.length}
               </span>
             )}
-          </div>
-          <p className="text-xs text-slate-500 truncate">
+          </span>
+          <span className="truncate text-xs text-slate-500">
             {task.desc}
             {task.duration ? ` · ${task.duration}` : ''}
-          </p>
-        </div>
-      </div>
-      <span className="shrink-0 text-sm font-semibold text-slate-400 ml-3">{task.time}</span>
+          </span>
+        </span>
+        <span className="shrink-0 ml-1 text-[13px] font-bold text-slate-500 tabular-nums">
+          {task.time}
+        </span>
+      </button>
     </div>
   );
 }

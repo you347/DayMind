@@ -35,6 +35,7 @@ export default function RightPanel() {
   return (
     <aside className="hidden xl:block relative w-[320px] h-full shrink-0 z-20 overflow-hidden">
       <div
+        inert={!!selectedTask}
         className={`absolute inset-0 transition-all duration-500 ${
           selectedTask ? 'translate-x-[120%] opacity-0' : 'translate-x-0'
         }`}
@@ -96,6 +97,7 @@ export default function RightPanel() {
       </div>
 
       <div
+        inert={!selectedTask}
         className={`absolute inset-0 bg-white/90 backdrop-blur-2xl border border-white/60 rounded-[32px] p-6 transition-all duration-500 flex flex-col ${
           selectedTask ? 'translate-x-0' : 'translate-x-[120%]'
         }`}

@@ -1,6 +1,6 @@
 'use client';
 import React, { useEffect, useRef, useState } from 'react';
-import { CalendarDays, Mic, MoonStar, RefreshCw, Search, Send, Sparkles, User } from 'lucide-react';
+import { CalendarDays, MoonStar, RefreshCw, Search, Send, Sparkles, User } from 'lucide-react';
 import { isTaskOnDate, useAppStore } from '../../store/useAppStore';
 import { dateKeyFromOffset, todayKey } from '../../../lib/date';
 import { requestChatStream } from '../../../lib/api';
@@ -41,6 +41,12 @@ export default function ChatView() {
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  /** 用户是否停留在底部附近；向上翻阅历史时不再强行拉回 */
+  const pinnedToBottom = useRef(true);
+  /** 流式文本缓冲：SSE 每个 delta 都 setState 会让整棵会话树重渲染 */
+  const streamBuffer = useRef('');
+  const streamTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const todayTasks = tasks.filter((task) => isTaskOnDate(task, todayKey()));
 
   // 快捷键 / 通过自定义事件把焦点送回聊天输入框
@@ -65,6 +71,7 @@ export default function ChatView() {
     );
 
   useEffect(() => {
+    if (!pinnedToBottom.current) return;
     bottomRef.current?.scrollIntoView({ block: 'end' });
   }, [chatHistory.length, sending]);
 
@@ -85,7 +92,9 @@ export default function ChatView() {
 
     setInputValue('');
     setFailedPrompt(null);
+    streamBuffer.current = '';
     setStreamText(null);
+    pinnedToBottom.current = true;
     addMessage({ role: 'user', content: text, time: '刚刚' });
     addMessage({ role: 'ai', content: 'DayMind 正在思考…' });
     setSending(true);
@@ -100,7 +109,14 @@ export default function ChatView() {
           detailed: preferences.detailed,
         },
         targetDate,
-        (text) => setStreamText(text),
+        (text) => {
+          streamBuffer.current = text;
+          if (streamTimer.current) return;
+          streamTimer.current = setTimeout(() => {
+            streamTimer.current = null;
+            setStreamText(streamBuffer.current);
+          }, 50);
+        },
         mode,
       );
       if (data.meta) applyMeta(data.meta);
@@ -115,6 +131,11 @@ export default function ChatView() {
       );
       setFailedPrompt({ text, targetDate, mode });
     } finally {
+      if (streamTimer.current) {
+        clearTimeout(streamTimer.current);
+        streamTimer.current = null;
+      }
+      streamBuffer.current = '';
       setStreamText(null);
       setSending(false);
     }
@@ -122,10 +143,23 @@ export default function ChatView() {
 
   const handleSend = () => void send(inputValue);
 
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    pinnedToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+  };
+
   return (
     <div className="flex-1 h-full relative overflow-hidden flex flex-col">
       <WeatherCard />
-      <div className="flex-1 overflow-y-auto p-10 pb-40 scrollbar-hide flex flex-col gap-6">
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        role="log"
+        aria-label="与 DayMind 的对话"
+        aria-busy={sending}
+        className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 pb-40 scrollbar-hide flex flex-col gap-6"
+      >
         {chatHistory.map((message, index) => {
           const isLast = index === chatHistory.length - 1;
           return (
@@ -211,7 +245,7 @@ export default function ChatView() {
                       </div>
                     )}
                     {filteredTasks.length === 0 ? (
-                      <p className="text-xs text-slate-400 px-1 py-2">
+                      <p className="text-xs text-slate-500 px-1 py-2">
                         {normalizedQuery || filter !== 'today' ? '没有匹配的任务' : '今天还没有安排，和 DayMind 聊聊吧'}
                       </p>
                     ) : (
@@ -253,10 +287,7 @@ export default function ChatView() {
         <div ref={bottomRef} />
       </div>
 
-      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[85%] bg-white/80 backdrop-blur-xl border border-white rounded-[32px] shadow-lg p-2 flex items-center gap-3">
-        <button type="button" aria-label="语音输入" className="p-3 text-slate-400 hover:text-blue-500">
-          <Mic size={22} />
-        </button>
+      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] sm:w-[85%] max-w-3xl bg-white/80 backdrop-blur-xl border border-white rounded-[32px] shadow-lg p-2 flex items-center gap-2 sm:gap-3">
         <button
           type="button"
           onClick={() => void send('帮我规划明天的安排', dateKeyFromOffset(1))}
@@ -280,7 +311,7 @@ export default function ChatView() {
           onKeyDown={(event) => event.key === 'Enter' && !event.nativeEvent.isComposing && handleSend()}
           placeholder="和 DayMind 聊聊今天的安排...（按 / 快速聚焦）"
           aria-label="聊天输入框"
-          className="flex-1 bg-transparent outline-none text-slate-700 text-[15px]"
+          className="flex-1 min-w-0 bg-transparent outline-none text-slate-700 text-[15px]"
         />
         <button
           type="button"

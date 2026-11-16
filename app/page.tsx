@@ -80,19 +80,34 @@ export default function DayMindAgentUI() {
   return (
     <div
       translate="no"
-      className="flex h-screen w-full bg-gradient-to-br from-[#F4F7FB] to-[#EAF0F8] p-4 md:p-6 gap-4 md:gap-6 font-sans text-slate-800 overflow-hidden"
+      className="flex h-screen w-full bg-gradient-to-br from-[#F4F7FB] to-[#EAF0F8] p-3 sm:p-4 md:p-6 gap-4 md:gap-6 font-sans text-slate-800 overflow-hidden"
     >
       <Sidebar />
 
       <main className="flex-1 min-w-0 h-full bg-white/40 backdrop-blur-3xl border border-white/60 shadow-lg rounded-[40px] flex flex-col relative overflow-hidden z-10">
-        <header className="h-16 flex items-center justify-between gap-4 px-4 md:px-8 border-b border-white/40 bg-white/10 backdrop-blur-md z-10">
-          <div className="flex items-center gap-2 text-[#1E3A8A] font-bold truncate">
+        <header className="h-16 flex items-center justify-between gap-2 sm:gap-4 px-4 md:px-8 border-b border-white/40 bg-white/10 backdrop-blur-md z-10">
+          <div
+            aria-live="polite"
+            className="flex items-center gap-2 min-w-0 text-[#1E3A8A] font-bold"
+          >
             {loadError ? (
-              <span className="text-rose-500 text-xs font-bold">{loadError}</span>
-            ) : ready ? (
-              '今天也要温柔对待自己 🌸'
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="truncate text-rose-500 text-xs font-bold">{loadError}</span>
+                <button
+                  type="button"
+                  onClick={() => void bootstrap()}
+                  className="shrink-0 text-[11px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-full transition-colors"
+                >
+                  重试
+                </button>
+              </span>
             ) : (
-              '正在加载你的计划…'
+              <>
+                <span className="truncate sm:hidden">DayMind</span>
+                <span className="hidden sm:inline truncate">
+                  {ready ? '今天也要温柔对待自己 🌸' : '正在加载你的计划…'}
+                </span>
+              </>
             )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -102,7 +117,7 @@ export default function DayMindAgentUI() {
                 onClick={() => void copyTodayPlan()}
                 aria-label="复制今日计划"
                 title="复制今日计划"
-                className="p-2 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-white/60 transition-colors"
+                className="hidden sm:block p-2 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-white/60 transition-colors"
               >
                 {copied ? <Check size={16} className="text-green-500" /> : <ClipboardCopy size={16} />}
               </button>
@@ -115,7 +130,7 @@ export default function DayMindAgentUI() {
               <Plus size={16} />
               <span className="hidden sm:inline">新建任务</span>
             </button>
-            <nav className="flex md:hidden items-center gap-1" aria-label="移动端导航">
+            <nav className="flex md:hidden items-center gap-0.5" aria-label="移动端导航">
             {NAV_ITEMS.map((item) => (
               <button
                 type="button"
@@ -123,7 +138,7 @@ export default function DayMindAgentUI() {
                 aria-label={item.label}
                 aria-current={activeView === item.view ? 'page' : undefined}
                 onClick={() => setActiveView(item.view)}
-                className={`p-2 rounded-xl transition-colors ${
+                className={`p-1.5 rounded-xl transition-colors ${
                   activeView === item.view
                     ? 'bg-white text-blue-500 shadow-sm'
                     : 'text-slate-400 hover:text-blue-500'

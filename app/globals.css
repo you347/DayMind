@@ -1,10 +1,38 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/*
+ * next/font 生成的 Geist 变量此前只挂在 body 上，而 Tailwind 的 font-sans 用的是
+ * 默认系统栈，等于字体文件白下载、中文回退也各平台不一致。
+ * 这里把 Geist 接到 font-sans 上（拉丁字符与数字用 Geist，中文走系统字体）。
+ */
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
 .scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* 自定义圆角按钮没有焦点样式，键盘操作时只能依赖浏览器默认 outline */
+:is(a, button, [role="button"], summary):focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* 尊重系统的「减少动态效果」设置，避免入场动画与弹性过渡引起不适 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
