@@ -69,11 +69,15 @@ async function ensureSeedTasks() {
 /** 一次性加载前端所需的全部状态 */
 export async function loadServerState(): Promise<AppSnapshot> {
   await ensureSeedTasks();
-  const [tasks, messages, preference] = await Promise.all([
+  const [tasks, recentMessages, preference] = await Promise.all([
     prisma.task.findMany({ include: TASK_WITH_SUBTASKS_INCLUDE, orderBy: [{ date: 'asc' }, { time: 'asc' }] }),
-    prisma.chatMessage.findMany({ orderBy: { createdAt: 'asc' }, take: 100 }),
+    // 先按时间倒序取最近 100 条，再反转回正序，避免消息超过 100 条后看不到最新对话
+    prisma.chatMessage.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 100,
+    }),
     ensurePreference(),
   ]);
 
-  return toServerState(tasks, messages, preference);
+  return toServerState(tasks, recentMessages.reverse(), preference);
 }
