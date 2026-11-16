@@ -32,6 +32,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# 配置模板需要入库，便于新克隆直接复制使用
+!.env.example
 
 # local sqlite database
 /prisma/dev.db
