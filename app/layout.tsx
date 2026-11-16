@@ -1,7 +1,8 @@
-// app/layout.tsx (保留你原有的 import)
-import type { Metadata } from "next";
+// app/layout.tsx
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css"; // 确保这里有引入样式
+import "./globals.css";
+import PWASetup from "./components/PWASetup";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -15,7 +16,14 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "DayMind",
-  description: "Lucid Planner",
+  description: "Lucid Planner · AI 日程与习惯助手",
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon-512.png", apple: "/icon-512.png" },
+  appleWebApp: { capable: true, title: "DayMind", statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#3B82F6",
 };
 
 export default function RootLayout({
@@ -24,10 +32,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    // ✅ 修改这里：改为 zh-CN 并加上 suppressHydrationWarning
     <html lang="zh-CN" suppressHydrationWarning>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         {children}
+        <PWASetup />
       </body>
     </html>
   );
