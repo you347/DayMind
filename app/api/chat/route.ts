@@ -419,16 +419,18 @@ async function persistMeta(meta: { mood: string; energy: number }): Promise<void
 
 /** 复盘模式：汇总某天的任务与专注数据（查询失败由调用方兜底） */
 async function loadTodayDataSummary(today: string): Promise<string> {
-  const dayTasks = await prisma.task.findMany({
-    where: { date: today },
-    orderBy: { time: 'asc' },
-  });
   const dayStart = new Date(`${today}T00:00:00`);
-  const sessions = await prisma.focusSession.findMany({
-    where: {
-      startedAt: { gte: dayStart, lt: new Date(dayStart.getTime() + 86_400_000) },
-    },
-  });
+  const [dayTasks, sessions] = await Promise.all([
+    prisma.task.findMany({
+      where: { date: today },
+      orderBy: { time: 'asc' },
+    }),
+    prisma.focusSession.findMany({
+      where: {
+        startedAt: { gte: dayStart, lt: new Date(dayStart.getTime() + 86_400_000) },
+      },
+    }),
+  ]);
   const focusMinutes = Math.round(sessions.reduce((sum, s) => sum + s.durationMs, 0) / 60_000);
 
   if (dayTasks.length === 0 && sessions.length === 0) {
@@ -522,6 +524,8 @@ async function buildChatResult(
     allowPlan && output.plan && output.plan.length > 0
       ? output.plan.map((task) => ({
           id: randomUUID(),
+          // 计划刚落库，createdAt 取当前时间即可作为分段提醒的计时起点
+          createdAt: new Date().toISOString(),
           date: planDate,
           time: task.time,
           title: task.title,
