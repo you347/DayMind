@@ -1,5 +1,5 @@
-import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
+import { fail, logApi, ok } from '@/lib/http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,26 +15,17 @@ export async function GET(request: Request) {
       where: { createdAt: { gte: since } },
       orderBy: { createdAt: 'asc' },
     });
-    return NextResponse.json({
-      ok: true,
-      data: logs.map((log) => ({
+    return ok(
+      logs.map((log) => ({
         mood: log.mood,
         energy: log.energy,
         createdAt: log.createdAt.toISOString(),
       })),
-    });
+    );
   } catch (error) {
-    console.error(
-      JSON.stringify({
-        scope: 'api/mood',
-        level: 'error',
-        event: 'query_failed',
-        reason: error instanceof Error ? error.message : 'unknown',
-      }),
-    );
-    return NextResponse.json(
-      { ok: false, error: { code: 'DATABASE_ERROR', message: '心情记录读取失败' } },
-      { status: 500 },
-    );
+    logApi('api/mood', 'error', 'query_failed', {
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
+    return fail(500, 'DATABASE_ERROR', '心情记录读取失败');
   }
 }

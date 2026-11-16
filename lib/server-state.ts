@@ -60,10 +60,21 @@ export async function ensurePreference() {
   });
 }
 
-async function ensureSeedTasks() {
-  const count = await prisma.task.count();
-  if (count > 0) return;
-  await prisma.task.createMany({ data: seedTaskData() });
+/** 播种只做一次：此前每次读取状态都执行一次 COUNT */
+let seedPromise: Promise<void> | null = null;
+
+async function ensureSeedTasks(): Promise<void> {
+  if (!seedPromise) {
+    seedPromise = (async () => {
+      const count = await prisma.task.count();
+      if (count === 0) await prisma.task.createMany({ data: seedTaskData() });
+    })().catch((error: unknown) => {
+      // 失败不缓存，下次请求可以重试
+      seedPromise = null;
+      throw error;
+    });
+  }
+  return seedPromise;
 }
 
 /** 一次性加载前端所需的全部状态 */

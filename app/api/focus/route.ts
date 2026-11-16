@@ -1,40 +1,19 @@
-import { NextResponse } from 'next/server';
 import { focusSessionSchema } from '@/lib/schemas';
 import { prisma } from '@/lib/db';
+import { fail, logApi, ok, readJsonBody } from '@/lib/http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+/** 专注请求体很小（四个字段），沿用更紧的 4KB 上限 */
 const MAX_BODY_BYTES = 4 * 1024;
-
-function ok<T>(data: T): NextResponse {
-  return NextResponse.json({ ok: true, data });
-}
-
-function fail(status: number, code: string, message: string): NextResponse {
-  return NextResponse.json({ ok: false, error: { code, message } }, { status });
-}
 
 /** 记录一条完成的专注会话（完成或中途停止） */
 export async function POST(request: Request) {
-  let raw: string;
-  try {
-    raw = await request.text();
-  } catch {
-    return fail(400, 'INVALID_BODY', '无法读取请求内容');
-  }
-  if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) {
-    return fail(413, 'BODY_TOO_LARGE', '请求内容过大');
-  }
+  const body = await readJsonBody(request, MAX_BODY_BYTES);
+  if (!body.valid) return body.response;
 
-  let body: unknown;
-  try {
-    body = JSON.parse(raw);
-  } catch {
-    return fail(400, 'INVALID_JSON', '请求体必须是合法 JSON');
-  }
-
-  const parsed = focusSessionSchema.safeParse(body);
+  const parsed = focusSessionSchema.safeParse(body.value);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     return fail(
@@ -57,9 +36,9 @@ export async function POST(request: Request) {
       completed,
     });
   } catch (error) {
-    console.error(
-      JSON.stringify({ scope: 'api/focus', level: 'error', event: 'create_failed', reason: error instanceof Error ? error.message : 'unknown' }),
-    );
+    logApi('api/focus', 'error', 'create_failed', {
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
     return fail(500, 'DATABASE_ERROR', '专注记录保存失败');
   }
 }
@@ -85,9 +64,9 @@ export async function GET(request: Request) {
       })),
     );
   } catch (error) {
-    console.error(
-      JSON.stringify({ scope: 'api/focus', level: 'error', event: 'query_failed', reason: error instanceof Error ? error.message : 'unknown' }),
-    );
+    logApi('api/focus', 'error', 'query_failed', {
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
     return fail(500, 'DATABASE_ERROR', '专注记录读取失败');
   }
 }

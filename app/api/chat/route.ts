@@ -171,6 +171,7 @@ async function callModelStream(
   messages: { role: string; content: string }[],
   useJsonMode: boolean,
   onSnapshot: (raw: string) => void,
+  externalSignal?: AbortSignal,
 ): Promise<string> {
   const payload: Record<string, unknown> = {
     model: env.AI_MODEL,
@@ -183,6 +184,9 @@ async function callModelStream(
   const upstreamTimeout = isLocalUrl(env.AI_API_URL)
     ? LOCAL_UPSTREAM_TIMEOUT_MS
     : UPSTREAM_TIMEOUT_MS;
+  // 前端断开时同步中止上游，避免本地模型继续空跑
+  const timeoutSignal = AbortSignal.timeout(upstreamTimeout);
+  const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
 
   let response: Response;
   try {
@@ -193,9 +197,12 @@ async function callModelStream(
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(upstreamTimeout),
+      signal,
     });
   } catch (error) {
+    if (externalSignal?.aborted) {
+      throw new UpstreamError('客户端已断开', 0, false);
+    }
     const timedOut = error instanceof DOMException && error.name === 'TimeoutError';
     throw new UpstreamError(
       timedOut ? '上游模型请求超时' : '上游模型网络错误',
@@ -564,13 +571,19 @@ function streamChatResponse(
   planDate: string,
   context: { startedAt: number },
   allowPlan = true,
+  clientSignal?: AbortSignal,
 ): Response {
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (event: Record<string, unknown>) => {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        if (clientSignal?.aborted) return;
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        } catch {
+          // 控制器已关闭，忽略即可
+        }
       };
 
       let raw: string | null = null;
@@ -590,7 +603,7 @@ function streamChatResponse(
                 log('info', 'stream_started', { attempt });
               }
               send({ type: 'delta', text: snapshot });
-            });
+            }, clientSignal);
             break;
           } catch (error) {
             lastError =
@@ -614,6 +627,11 @@ function streamChatResponse(
         }
 
         if (!raw) {
+          if (clientSignal?.aborted) {
+            // 客户端主动断开，不算服务端错误
+            log('info', 'client_aborted', { latencyMs: Date.now() - context.startedAt });
+            return;
+          }
           log('error', 'upstream_exhausted', {
             reason: lastError?.message ?? 'unknown',
             status: lastError?.status ?? 0,
@@ -635,7 +653,11 @@ function streamChatResponse(
         });
         send({ type: 'error', message: 'AI 服务暂时不可用，请稍后重试' });
       } finally {
-        controller.close();
+        try {
+          controller.close();
+        } catch {
+          // 流已被取消时关闭会抛错
+        }
       }
     },
   });
@@ -745,7 +767,14 @@ export async function POST(request: Request) {
 
   // 流式请求走 SSE 路径（逐字上屏，完整 JSON 到齐后统一校验落库）
   if (parsed.data.stream === true) {
-    return streamChatResponse(env, messages, planDate, { startedAt }, mode !== 'review');
+    return streamChatResponse(
+      env,
+      messages,
+      planDate,
+      { startedAt },
+      mode !== 'review',
+      request.signal,
+    );
   }
 
   const maxAttempts = 2;

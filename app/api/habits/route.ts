@@ -8,17 +8,27 @@ import { habitCreateSchema } from '@/lib/schemas';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-/** 首次使用时的示例习惯，避免空白页面 */
-async function ensureSeedHabits() {
-  const count = await prisma.habit.count();
-  if (count > 0) return;
-  await prisma.habit.createMany({
-    data: [
-      { name: '喝 8 杯水', icon: 'Droplets', color: 'blue' },
-      { name: '阅读 20 分钟', icon: 'BookOpen', color: 'purple' },
-      { name: '23:30 前睡觉', icon: 'Moon', color: 'slate' },
-    ],
-  });
+/** 首次使用时的示例习惯，避免空白页面；只检查一次，避免每次读取都 COUNT */
+let seedPromise: Promise<void> | null = null;
+
+async function ensureSeedHabits(): Promise<void> {
+  if (!seedPromise) {
+    seedPromise = (async () => {
+      const count = await prisma.habit.count();
+      if (count > 0) return;
+      await prisma.habit.createMany({
+        data: [
+          { name: '喝 8 杯水', icon: 'Droplets', color: 'blue' },
+          { name: '阅读 20 分钟', icon: 'BookOpen', color: 'purple' },
+          { name: '23:30 前睡觉', icon: 'Moon', color: 'slate' },
+        ],
+      });
+    })().catch((error: unknown) => {
+      seedPromise = null;
+      throw error;
+    });
+  }
+  return seedPromise;
 }
 
 /** 打卡历史只需要能算出连续天数，取最近 90 天即可 */

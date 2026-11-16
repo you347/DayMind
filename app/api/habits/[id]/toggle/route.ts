@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
-import { fail, ok, readJsonBody } from '@/lib/http';
+import { fail, logApi, ok, readJsonBody } from '@/lib/http';
 import { habitToggleSchema } from '@/lib/schemas';
 
 export const runtime = 'nodejs';
@@ -57,6 +57,11 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') {
       return fail(404, 'HABIT_NOT_FOUND', '习惯不存在或已被删除');
     }
+    logApi('api/habits', 'error', 'toggle_failed', {
+      id,
+      date,
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
     return fail(500, 'HABIT_TOGGLE_FAILED', '打卡失败，请稍后重试');
   }
 }

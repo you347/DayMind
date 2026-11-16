@@ -37,10 +37,13 @@ type JsonBodyResult =
   | { valid: true; value: unknown }
   | { valid: false; response: NextResponse };
 
-/** 读取并限制请求体大小，返回统一错误响应 */
-export async function readJsonBody(request: Request): Promise<JsonBodyResult> {
+/** 读取并限制请求体大小，返回统一错误响应（maxBytes 可按接口调整，默认 32KB） */
+export async function readJsonBody(
+  request: Request,
+  maxBytes = MAX_BODY_BYTES,
+): Promise<JsonBodyResult> {
   const declaredLength = Number(request.headers.get('content-length') ?? 0);
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     return { valid: false, response: fail(413, 'BODY_TOO_LARGE', '请求内容过大') };
   }
 
@@ -51,7 +54,7 @@ export async function readJsonBody(request: Request): Promise<JsonBodyResult> {
     return { valid: false, response: fail(400, 'INVALID_BODY', '无法读取请求内容') };
   }
 
-  if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) {
+  if (new TextEncoder().encode(raw).length > maxBytes) {
     return { valid: false, response: fail(413, 'BODY_TOO_LARGE', '请求内容过大') };
   }
 

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
-import { logApi } from '@/lib/http';
+import { fail, logApi } from '@/lib/http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -55,9 +55,6 @@ export async function GET(): Promise<NextResponse> {
     logApi('api/export', 'error', 'export_failed', {
       reason: error instanceof Error ? error.message : 'unknown',
     });
-    return NextResponse.json(
-      { ok: false, error: { code: 'EXPORT_FAILED', message: '导出数据失败，请稍后重试' } },
-      { status: 500 },
-    );
+    return fail(500, 'EXPORT_FAILED', '导出数据失败，请稍后重试');
   }
 }
