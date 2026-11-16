@@ -2,12 +2,13 @@ import type { WeatherDay, WeatherKind, WeatherSummary } from '@/app/types';
 import { logApi } from './http';
 
 /**
- * 天气数据来自 Open-Meteo（免 Key）。所有网络失败都必须优雅降级，
- * 返回 available:false，绝不能阻断主流程（AI 规划、页面加载）。
+ * 天气数据优先使用 Open-Meteo（免 Key），预报域名不可达时自动回退到 wttr.in。
+ * 所有网络失败都必须优雅降级，返回 available:false，绝不能阻断主流程。
  */
 
 const GEOCODE_ENDPOINT = 'https://geocoding-api.open-meteo.com/v1/search';
 const FORECAST_ENDPOINT = 'https://api.open-meteo.com/v1/forecast';
+const WTTR_ENDPOINT = 'https://wttr.in';
 const REQUEST_TIMEOUT_MS = 4_000;
 const CACHE_TTL_MS = 10 * 60 * 1000;
 /** 失败结果短暂缓存，避免网络不通时每次请求都等超时 */
@@ -18,6 +19,12 @@ export const DEFAULT_WEATHER_CITY = '北京';
 interface WmoInfo {
   condition: string;
   kind: WeatherKind;
+}
+
+interface Place {
+  name: string;
+  latitude: number;
+  longitude: number;
 }
 
 const WMO_TABLE: Record<number, WmoInfo> = {
@@ -51,6 +58,58 @@ const WMO_TABLE: Record<number, WmoInfo> = {
   99: { condition: '雷雨伴冰雹', kind: 'storm' },
 };
 
+/** wttr.in 使用 WorldWeatherOnline 天气码，映射成与 Open-Meteo 一致的描述 */
+const WWO_TABLE: Record<number, WmoInfo> = {
+  113: { condition: '晴', kind: 'clear' },
+  116: { condition: '多云', kind: 'cloud' },
+  119: { condition: '阴', kind: 'cloud' },
+  122: { condition: '阴', kind: 'cloud' },
+  143: { condition: '薄雾', kind: 'fog' },
+  176: { condition: '可能有阵雨', kind: 'rain' },
+  179: { condition: '可能有阵雪', kind: 'snow' },
+  182: { condition: '可能有雨夹雪', kind: 'rain' },
+  185: { condition: '可能有冻毛毛雨', kind: 'rain' },
+  200: { condition: '可能有雷阵雨', kind: 'storm' },
+  227: { condition: '吹雪', kind: 'snow' },
+  230: { condition: '暴风雪', kind: 'snow' },
+  248: { condition: '有雾', kind: 'fog' },
+  260: { condition: '冻雾', kind: 'fog' },
+  263: { condition: '小毛毛雨', kind: 'rain' },
+  266: { condition: '毛毛雨', kind: 'rain' },
+  281: { condition: '冻毛毛雨', kind: 'rain' },
+  284: { condition: '浓冻毛毛雨', kind: 'rain' },
+  293: { condition: '小雨', kind: 'rain' },
+  296: { condition: '小雨', kind: 'rain' },
+  299: { condition: '中雨', kind: 'rain' },
+  302: { condition: '中雨', kind: 'rain' },
+  305: { condition: '大雨', kind: 'rain' },
+  308: { condition: '大雨', kind: 'rain' },
+  311: { condition: '冻雨', kind: 'rain' },
+  314: { condition: '冻雨', kind: 'rain' },
+  317: { condition: '雨夹雪', kind: 'rain' },
+  320: { condition: '雨夹雪', kind: 'rain' },
+  323: { condition: '小雪', kind: 'snow' },
+  326: { condition: '小雪', kind: 'snow' },
+  329: { condition: '中雪', kind: 'snow' },
+  332: { condition: '中雪', kind: 'snow' },
+  335: { condition: '大雪', kind: 'snow' },
+  338: { condition: '大雪', kind: 'snow' },
+  350: { condition: '冰粒', kind: 'snow' },
+  353: { condition: '阵雨', kind: 'rain' },
+  356: { condition: '阵雨', kind: 'rain' },
+  359: { condition: '暴雨', kind: 'rain' },
+  362: { condition: '雨夹雪', kind: 'rain' },
+  365: { condition: '雨夹雪', kind: 'rain' },
+  368: { condition: '阵雪', kind: 'snow' },
+  371: { condition: '阵雪', kind: 'snow' },
+  374: { condition: '冰粒', kind: 'snow' },
+  377: { condition: '冰粒', kind: 'snow' },
+  386: { condition: '雷阵雨', kind: 'storm' },
+  389: { condition: '雷雨', kind: 'storm' },
+  392: { condition: '雷雪', kind: 'snow' },
+  395: { condition: '雷雪', kind: 'snow' },
+};
+
 interface GeocodeResponse {
   results?: {
     name?: string;
@@ -67,6 +126,19 @@ interface ForecastResponse {
     temperature_2m_min?: number[];
     precipitation_probability_max?: number[];
   };
+}
+
+interface WttrResponse {
+  weather?: {
+    date?: string;
+    maxtempC?: string;
+    mintempC?: string;
+    hourly?: {
+      time?: string;
+      weatherCode?: string;
+      chanceofrain?: string;
+    }[];
+  }[];
 }
 
 interface CacheEntry {
@@ -86,6 +158,10 @@ export function resolveCity(input?: string | null): string {
 
 export function describeWeatherCode(code: number): WmoInfo {
   return WMO_TABLE[code] ?? { condition: '天气未知', kind: 'cloud' };
+}
+
+export function describeWttrCode(code: number): WmoInfo {
+  return WWO_TABLE[code] ?? { condition: '天气未知', kind: 'cloud' };
 }
 
 /** 根据天气与温度给出一句可执行的安排建议 */
@@ -118,7 +194,48 @@ function pickNumber(values: number[] | undefined, index: number, fallback = 0): 
   return typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback;
 }
 
-function mapDays(forecast: ForecastResponse): WeatherDay[] {
+function toNumber(value: string | undefined): number {
+  const parsed = Number.parseFloat(value ?? '');
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function failureReason(error: unknown): string {
+  if (error instanceof DOMException && error.name === 'TimeoutError') {
+    return '天气服务请求超时';
+  }
+  return '天气服务暂时不可用';
+}
+
+async function fetchJson<T>(
+  url: string,
+  fetchImpl: typeof fetch,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const response = await fetchImpl(url, {
+    signal: AbortSignal.timeout(timeoutMs),
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return (await response.json()) as T;
+}
+
+async function geocodeCity(city: string, fetchImpl: typeof fetch): Promise<Place | null> {
+  const url = `${GEOCODE_ENDPOINT}?name=${encodeURIComponent(city)}&count=1&language=zh&format=json`;
+  const geocode = await fetchJson<GeocodeResponse>(url, fetchImpl);
+  const place = geocode.results?.[0];
+  if (!place || typeof place.latitude !== 'number' || typeof place.longitude !== 'number') {
+    return null;
+  }
+  return {
+    name: place.name || city,
+    latitude: place.latitude,
+    longitude: place.longitude,
+  };
+}
+
+function mapOpenMeteoDays(forecast: ForecastResponse): WeatherDay[] {
   const daily = forecast.daily;
   if (!daily?.time?.length) return [];
 
@@ -135,58 +252,135 @@ function mapDays(forecast: ForecastResponse): WeatherDay[] {
   });
 }
 
-async function fetchJson<T>(url: string, fetchImpl: typeof fetch): Promise<T> {
-  const response = await fetchImpl(url, {
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    cache: 'no-store',
-  });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
+/** 主源：Open-Meteo，失败时只记录日志并返回 available:false */
+async function fetchOpenMeteo(
+  city: string,
+  place: Place,
+  fetchImpl: typeof fetch,
+): Promise<WeatherSummary> {
+  try {
+    const url =
+      `${FORECAST_ENDPOINT}?latitude=${place.latitude}&longitude=${place.longitude}` +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+      '&timezone=auto&forecast_days=2';
+    const forecast = await fetchJson<ForecastResponse>(url, fetchImpl);
+    const days = mapOpenMeteoDays(forecast);
+    if (days.length === 0) {
+      return { available: false, city, reason: '天气数据为空' };
+    }
+    return {
+      available: true,
+      city: place.name || city,
+      source: 'open-meteo',
+      days,
+      advice: buildAdvice(days[0]),
+      fetchedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    logApi('weather', 'warn', 'open_meteo_failed', {
+      city,
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
+    return { available: false, city, reason: failureReason(error) };
   }
-  return (await response.json()) as T;
 }
 
-/** 拉取天气；任何失败都返回 available:false，不抛异常 */
+function mapWttrDays(data: WttrResponse): WeatherDay[] {
+  return (data.weather ?? [])
+    .slice(0, 2)
+    .map((day) => {
+      const hourly = day.hourly ?? [];
+      // 取中午 12 点的天气码代表全天，降水概率取全天最大值
+      const noon = hourly.find((item) => item.time === '1200') ?? hourly[0];
+      const info = describeWttrCode(Number.parseInt(noon?.weatherCode ?? '', 10));
+      const precipitation = hourly.reduce(
+        (max, item) => Math.max(max, toNumber(item.chanceofrain)),
+        0,
+      );
+
+      return {
+        date: day.date ?? '',
+        kind: info.kind,
+        condition: info.condition,
+        temperatureMin: Math.round(toNumber(day.mintempC)),
+        temperatureMax: Math.round(toNumber(day.maxtempC)),
+        precipitationProbability: Math.round(precipitation),
+      };
+    })
+    .filter((day) => day.date);
+}
+
+/** 备用源：wttr.in，优先用经纬度查询（中文城市名在 wttr 上容易超时） */
+async function fetchWttr(
+  city: string,
+  place: Place | null,
+  fetchImpl: typeof fetch,
+): Promise<WeatherSummary> {
+  try {
+    const target = place
+      ? `${place.latitude},${place.longitude}`
+      : encodeURIComponent(city);
+    const url = `${WTTR_ENDPOINT}/${target}?format=j1&lang=zh`;
+    const data = await fetchJson<WttrResponse>(url, fetchImpl);
+    const days = mapWttrDays(data);
+    if (days.length === 0) {
+      return { available: false, city, reason: '天气数据为空' };
+    }
+    return {
+      available: true,
+      city,
+      source: 'wttr.in',
+      days,
+      advice: buildAdvice(days[0]),
+      fetchedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    logApi('weather', 'warn', 'wttr_failed', {
+      city,
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
+    return { available: false, city, reason: failureReason(error) };
+  }
+}
+
+/** 拉取天气：Open-Meteo 优先，失败自动切到 wttr.in；全部失败仍不抛异常 */
 export async function fetchWeather(
   cityInput?: string | null,
   fetchImpl: typeof fetch = fetch,
 ): Promise<WeatherSummary> {
   const city = resolveCity(cityInput);
 
+  let place: Place | null = null;
+  let geocodeError: unknown = null;
   try {
-    const geocodeUrl = `${GEOCODE_ENDPOINT}?name=${encodeURIComponent(city)}&count=1&language=zh&format=json`;
-    const geocode = await fetchJson<GeocodeResponse>(geocodeUrl, fetchImpl);
-    const place = geocode.results?.[0];
-    if (!place || typeof place.latitude !== 'number' || typeof place.longitude !== 'number') {
-      return { available: false, city, reason: '没有找到这个城市' };
-    }
-
-    const forecastUrl =
-      `${FORECAST_ENDPOINT}?latitude=${place.latitude}&longitude=${place.longitude}` +
-      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
-      '&timezone=auto&forecast_days=2';
-    const forecast = await fetchJson<ForecastResponse>(forecastUrl, fetchImpl);
-    const days = mapDays(forecast);
-    if (days.length === 0) {
-      return { available: false, city, reason: '天气数据为空' };
-    }
-
-    return {
-      available: true,
-      city: place.name || city,
-      days,
-      advice: buildAdvice(days[0]),
-      fetchedAt: new Date().toISOString(),
-    };
+    place = await geocodeCity(city, fetchImpl);
   } catch (error) {
-    const timedOut = error instanceof DOMException && error.name === 'TimeoutError';
-    const reason = timedOut ? '天气服务请求超时' : '天气服务暂时不可用';
-    logApi('weather', 'warn', 'fetch_failed', {
+    geocodeError = error;
+    logApi('weather', 'warn', 'geocode_failed', {
       city,
       reason: error instanceof Error ? error.message : 'unknown',
     });
-    return { available: false, city, reason };
   }
+
+  if (place) {
+    const primary = await fetchOpenMeteo(city, place, fetchImpl);
+    if (primary.available) return primary;
+
+    const fallback = await fetchWttr(city, place, fetchImpl);
+    if (fallback.available) return fallback;
+
+    return { available: false, city, reason: primary.reason };
+  }
+
+  // 地理编码失败时，仍尝试让 wttr.in 直接按城市名解析
+  const fallback = await fetchWttr(city, null, fetchImpl);
+  if (fallback.available) return fallback;
+
+  return {
+    available: false,
+    city,
+    reason: geocodeError ? failureReason(geocodeError) : '没有找到这个城市',
+  };
 }
 
 /** 带缓存的天气读取，供 API 与 AI 规划共用 */

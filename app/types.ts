@@ -90,6 +90,8 @@ export type WeatherSummary =
   | {
       available: true;
       city: string;
+      /** 数据来源，便于排查与展示 */
+      source: 'open-meteo' | 'wttr.in';
       days: WeatherDay[];
       advice: string;
       fetchedAt: string;

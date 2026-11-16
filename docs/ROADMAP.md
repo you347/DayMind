@@ -126,7 +126,7 @@
 
 **交付**
 
-- `lib/weather.ts`：Open-Meteo 地理编码 + 日预报（免 Key）；4 秒超时；成功缓存 10 分钟、失败缓存 1 分钟；WMO 天气码映射；根据降水与温度生成安排建议。
+- `lib/weather.ts`：Open-Meteo 地理编码 + 日预报（免 Key），预报源失败时自动回退 wttr.in（经纬度查询，WWO 天气码映射）；4 秒超时；成功缓存 10 分钟、失败缓存 1 分钟；根据降水与温度生成安排建议。
 - 城市优先级：设置页偏好 `city` > 服务端 `WEATHER_CITY` > 默认「北京」。
 - `Preference.city` 字段与迁移 `20261116190000_add_preference_city`；`SettingsView` 增加天气城市输入。
 - `GET /api/weather`：`?city=` 优先，否则读偏好；任何失败都返回 `available: false`。

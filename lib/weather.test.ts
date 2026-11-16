@@ -21,6 +21,26 @@ const FORECAST = {
   },
 };
 
+const WTTR = {
+  weather: [
+    {
+      date: '2026-11-16',
+      maxtempC: '7',
+      mintempC: '5',
+      hourly: [
+        { time: '0', weatherCode: '113', chanceofrain: '10' },
+        { time: '1200', weatherCode: '119', chanceofrain: '60' },
+      ],
+    },
+    {
+      date: '2026-11-17',
+      maxtempC: '9',
+      mintempC: '3',
+      hourly: [{ time: '1200', weatherCode: '113', chanceofrain: '0' }],
+    },
+  ],
+};
+
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -92,6 +112,7 @@ describe('fetchWeather', () => {
     if (!summary.available) return;
 
     expect(summary.city).toBe('北京');
+    expect(summary.source).toBe('open-meteo');
     expect(summary.days).toHaveLength(2);
     expect(summary.days[0]).toMatchObject({
       date: '2026-11-16',
@@ -101,6 +122,33 @@ describe('fetchWeather', () => {
       precipitationProbability: 80,
     });
     expect(summary.advice).toContain('室内');
+  });
+
+  it('主源失败时自动回退 wttr.in', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('geocoding-api')) return jsonResponse(GEOCODE);
+      if (url.includes('api.open-meteo.com')) {
+        return new Response('upstream error', { status: 503 });
+      }
+      return jsonResponse(WTTR);
+    });
+
+    const summary = await fetchWeather('北京', fetchImpl as unknown as typeof fetch);
+
+    expect(summary.available).toBe(true);
+    if (!summary.available) return;
+    expect(summary.source).toBe('wttr.in');
+    expect(summary.days).toHaveLength(2);
+    expect(summary.days[0]).toMatchObject({
+      date: '2026-11-16',
+      condition: '阴',
+      kind: 'cloud',
+      temperatureMin: 5,
+      temperatureMax: 7,
+      precipitationProbability: 60,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
   it('城市不存在时优雅降级', async () => {
