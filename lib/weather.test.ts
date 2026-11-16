@@ -1,0 +1,157 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  buildAdvice,
+  clearWeatherCache,
+  describeWeatherCode,
+  fetchWeather,
+  formatWeatherForPrompt,
+  getWeatherSummary,
+  resolveCity,
+} from './weather';
+
+const GEOCODE = { results: [{ name: '北京', latitude: 39.9, longitude: 116.4 }] };
+
+const FORECAST = {
+  daily: {
+    time: ['2026-11-16', '2026-11-17'],
+    weather_code: [61, 0],
+    temperature_2m_max: [15.6, 18.2],
+    temperature_2m_min: [8.2, 7.4],
+    precipitation_probability_max: [80, 5],
+  },
+};
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function createFetch(): ReturnType<typeof vi.fn> {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    return url.includes('geocoding-api') ? jsonResponse(GEOCODE) : jsonResponse(FORECAST);
+  });
+}
+
+beforeEach(() => {
+  clearWeatherCache();
+  delete process.env.WEATHER_CITY;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete process.env.WEATHER_CITY;
+});
+
+describe('resolveCity', () => {
+  it('显式城市优先，其次环境变量，最后默认北京', () => {
+    expect(resolveCity('上海')).toBe('上海');
+    expect(resolveCity('  ')).toBe('北京');
+
+    process.env.WEATHER_CITY = '杭州';
+    expect(resolveCity('')).toBe('杭州');
+  });
+});
+
+describe('describeWeatherCode', () => {
+  it('映射常见 WMO 天气码', () => {
+    expect(describeWeatherCode(0)).toEqual({ condition: '晴', kind: 'clear' });
+    expect(describeWeatherCode(61).kind).toBe('rain');
+    expect(describeWeatherCode(75).kind).toBe('snow');
+    expect(describeWeatherCode(95).kind).toBe('storm');
+    expect(describeWeatherCode(999).condition).toBe('天气未知');
+  });
+});
+
+describe('buildAdvice', () => {
+  it('按天气与温度给出建议', () => {
+    expect(
+      buildAdvice({ kind: 'rain', temperatureMin: 10, temperatureMax: 16, precipitationProbability: 80 }),
+    ).toContain('室内');
+    expect(
+      buildAdvice({ kind: 'clear', temperatureMin: 26, temperatureMax: 34, precipitationProbability: 0 }),
+    ).toContain('炎热');
+    expect(
+      buildAdvice({ kind: 'clear', temperatureMin: 2, temperatureMax: 9, precipitationProbability: 0 }),
+    ).toContain('保暖');
+    expect(
+      buildAdvice({ kind: 'cloud', temperatureMin: 12, temperatureMax: 20, precipitationProbability: 10 }),
+    ).toContain('平稳');
+  });
+});
+
+describe('fetchWeather', () => {
+  it('成功时返回两天的天气摘要', async () => {
+    const fetchImpl = createFetch();
+    const summary = await fetchWeather('北京', fetchImpl as unknown as typeof fetch);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(summary.available).toBe(true);
+    if (!summary.available) return;
+
+    expect(summary.city).toBe('北京');
+    expect(summary.days).toHaveLength(2);
+    expect(summary.days[0]).toMatchObject({
+      date: '2026-11-16',
+      condition: '小雨',
+      temperatureMin: 8,
+      temperatureMax: 16,
+      precipitationProbability: 80,
+    });
+    expect(summary.advice).toContain('室内');
+  });
+
+  it('城市不存在时优雅降级', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ results: [] }));
+    const summary = await fetchWeather('不存在的城市', fetchImpl as unknown as typeof fetch);
+
+    expect(summary.available).toBe(false);
+    if (summary.available) return;
+    expect(summary.reason).toContain('城市');
+  });
+
+  it('网络失败时不抛异常', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new Error('network down');
+    });
+    const summary = await fetchWeather('北京', fetchImpl as unknown as typeof fetch);
+
+    expect(summary.available).toBe(false);
+    if (summary.available) return;
+    expect(summary.reason).toBe('天气服务暂时不可用');
+  });
+
+  it('命中缓存后不重复请求', async () => {
+    const fetchImpl = createFetch();
+    vi.stubGlobal('fetch', fetchImpl);
+
+    const first = await getWeatherSummary('北京');
+    const second = await getWeatherSummary('北京');
+
+    expect(first.available).toBe(true);
+    expect(second.available).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('formatWeatherForPrompt', () => {
+  it('按目标日期选天气并生成提示词', async () => {
+    const summary = await fetchWeather('北京', createFetch() as unknown as typeof fetch);
+    if (!summary.available) throw new Error('mock 数据应当可用');
+
+    expect(formatWeatherForPrompt(summary)).toContain('北京');
+    expect(formatWeatherForPrompt(summary)).toContain('小雨');
+
+    const tomorrow = formatWeatherForPrompt(summary, '2026-11-17');
+    expect(tomorrow).toContain('2026-11-17');
+    expect(tomorrow).toContain('晴');
+  });
+
+  it('不可用时返回空字符串', () => {
+    expect(
+      formatWeatherForPrompt({ available: false, city: '北京', reason: '不可用' }),
+    ).toBe('');
+  });
+});
