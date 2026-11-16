@@ -1,10 +1,12 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BellRing, Clock, X } from 'lucide-react';
+import { BellRing, Clock, Timer, X } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { playChime, primeChime } from '../../lib/chime';
+import { chunkReminderText, collectChunkReminders } from '../../lib/chunkReminders';
 
 const STORAGE_KEY = 'daymind-notified';
+const CHUNK_STORAGE_KEY = 'daymind-chunk-notified';
 /** 到期后 5 分钟内仍提醒，避免长时间离线后补发一堆过期提醒 */
 const DUE_WINDOW_MS = 5 * 60 * 1000;
 /** 「稍后提醒」的间隔 */
@@ -14,15 +16,25 @@ interface ToastState {
   text: string;
   title: string;
   time: string;
+  /** schedule = reminderAt 到点；progress = 分段追提醒 */
+  kind: 'schedule' | 'progress';
 }
 
-function readNotified(): Set<string> {
+function readKeys(storageKey: string): Set<string> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     const parsed = raw ? (JSON.parse(raw) as unknown) : [];
     return new Set(Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : []);
   } catch {
     return new Set();
+  }
+}
+
+function saveKeys(storageKey: string, keys: Set<string>, limit: number): void {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify([...keys].slice(-limit)));
+  } catch {
+    // 存储失败时忽略，本轮提醒仍已展示
   }
 }
 
@@ -32,21 +44,32 @@ export default function ReminderWatcher() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const snoozeTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  // 浏览器要求先有用户手势才能播放声音，首次交互时解锁音频
+  // 浏览器要求先有用户手势才能播放声音；指针、键盘、触摸与回到前台都尝试解锁
   useEffect(() => {
     const unlock = () => primeChime();
-    window.addEventListener('pointerdown', unlock, { once: true });
-    return () => window.removeEventListener('pointerdown', unlock);
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'keydown', 'touchstart'];
+    events.forEach((event) => window.addEventListener(event, unlock, { capture: true, passive: true }));
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') primeChime();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      events.forEach((event) =>
+        window.removeEventListener(event, unlock, { capture: true } as EventListenerOptions),
+      );
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   const notify = useCallback(
     (payload: ToastState) => {
       setToast(payload);
-      if (reminderSound) playChime();
+      if (reminderSound) playChime(payload.kind === 'progress' ? 'nudge' : 'reminder');
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        const notification = new Notification('DayMind 提醒', {
-          body: `${payload.title}（${payload.time}）`,
-        });
+        const notification = new Notification(
+          payload.kind === 'progress' ? 'DayMind 进度提醒' : 'DayMind 提醒',
+          { body: payload.kind === 'progress' ? payload.text : `${payload.title}（${payload.time}）` },
+        );
         notification.onclick = () => {
           window.focus();
           notification.close();
@@ -59,8 +82,9 @@ export default function ReminderWatcher() {
   useEffect(() => {
     const check = () => {
       const now = Date.now();
-      const notified = readNotified();
+      const notified = readKeys(STORAGE_KEY);
       let changed = false;
+      let scheduleFired = false;
 
       for (const task of tasks) {
         if (!task.reminderAt || task.completed) continue;
@@ -74,7 +98,9 @@ export default function ReminderWatcher() {
         changed = true;
 
         if (now - dueAt <= DUE_WINDOW_MS) {
+          scheduleFired = true;
           notify({
+            kind: 'schedule',
             text: `该做「${task.title}」了（${task.time}）`,
             title: task.title,
             time: task.time,
@@ -82,12 +108,23 @@ export default function ReminderWatcher() {
         }
       }
 
-      if (changed) {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify([...notified].slice(-200)));
-        } catch {
-          // 忽略存储失败，提醒仍已展示
-        }
+      if (changed) saveKeys(STORAGE_KEY, notified, 200);
+
+      // 分段追提醒：同一轮若已经有到点提醒，先让位，避免两个 toast 互相覆盖
+      if (scheduleFired) return;
+      const chunkNotified = readKeys(CHUNK_STORAGE_KEY);
+      const { due, consumed } = collectChunkReminders(tasks, chunkNotified, now);
+      if (consumed.length > 0) {
+        consumed.forEach((key) => chunkNotified.add(key));
+        saveKeys(CHUNK_STORAGE_KEY, chunkNotified, 500);
+      }
+      if (due) {
+        notify({
+          kind: 'progress',
+          text: chunkReminderText(due),
+          title: due.task.title,
+          time: due.task.time,
+        });
       }
     };
 
@@ -121,22 +158,32 @@ export default function ReminderWatcher() {
   if (!toast) return null;
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-slate-900 text-white text-sm font-bold px-4 py-3 rounded-2xl shadow-xl animate-in slide-in-from-bottom-2">
-      <BellRing size={16} className="text-blue-300 shrink-0" />
-      <span>{toast.text}</span>
-      <button
-        type="button"
-        onClick={handleSnooze}
-        className="flex items-center gap-1 text-[11px] font-bold text-blue-200 hover:text-white px-2 py-1 rounded-full hover:bg-white/10 transition-colors shrink-0"
-      >
-        <Clock size={12} />
-        5 分钟后
-      </button>
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-slate-900 text-white text-sm font-bold px-4 py-3 rounded-2xl shadow-xl animate-in slide-in-from-bottom-2 max-w-[calc(100vw-3rem)]"
+    >
+      {toast.kind === 'progress' ? (
+        <Timer size={16} className="text-amber-300 shrink-0" />
+      ) : (
+        <BellRing size={16} className="text-blue-300 shrink-0" />
+      )}
+      <span className="min-w-0">{toast.text}</span>
+      {toast.kind === 'schedule' && (
+        <button
+          type="button"
+          onClick={handleSnooze}
+          className="flex items-center gap-1 text-[11px] font-bold text-blue-200 hover:text-white px-2 py-1 rounded-full hover:bg-white/10 transition-colors shrink-0"
+        >
+          <Clock size={12} />
+          5 分钟后
+        </button>
+      )}
       <button
         type="button"
         aria-label="关闭提醒"
         onClick={() => setToast(null)}
-        className="p-1 rounded-full hover:bg-white/10 transition-colors"
+        className="p-1 rounded-full hover:bg-white/10 transition-colors shrink-0"
       >
         <X size={14} />
       </button>

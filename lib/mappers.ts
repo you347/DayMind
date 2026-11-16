@@ -21,6 +21,7 @@ import {
 export function toTaskData(task: DbTask & { subtasks?: DbSubtask[] }): TaskData {
   return {
     id: task.id,
+    createdAt: task.createdAt.toISOString(),
     date: task.date,
     time: task.time,
     title: task.title,

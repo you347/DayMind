@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, MoonStar, RefreshCw, Search, Send, Sparkles, User } from 'lucide-react';
 import { isTaskOnDate, useAppStore } from '../../store/useAppStore';
 import { dateKeyFromOffset, todayKey } from '../../../lib/date';
@@ -47,7 +47,11 @@ export default function ChatView() {
   /** 流式文本缓冲：SSE 每个 delta 都 setState 会让整棵会话树重渲染 */
   const streamBuffer = useRef('');
   const streamTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const todayTasks = tasks.filter((task) => isTaskOnDate(task, todayKey()));
+  const today = todayKey();
+  const todayTasks = useMemo(
+    () => tasks.filter((task) => isTaskOnDate(task, today)),
+    [tasks, today],
+  );
 
   // 快捷键 / 通过自定义事件把焦点送回聊天输入框
   useEffect(() => {
@@ -57,18 +61,25 @@ export default function ChatView() {
   }, []);
 
   const normalizedQuery = query.trim().toLowerCase();
-  const visibleTasks =
-    filter === 'all' ? tasks : filter === 'done' ? tasks.filter((task) => task.completed) : todayTasks;
-  const filteredTasks = visibleTasks
-    .filter(
-      (task) =>
-        !normalizedQuery ||
-        task.title.toLowerCase().includes(normalizedQuery) ||
-        task.desc.toLowerCase().includes(normalizedQuery),
-    )
-    .sort((a, b) =>
-      a.date === b.date ? a.time.localeCompare(b.time) : a.date.localeCompare(b.date),
-    );
+  const filteredTasks = useMemo(() => {
+    const visibleTasks =
+      filter === 'all'
+        ? tasks
+        : filter === 'done'
+          ? tasks.filter((task) => task.completed)
+          : todayTasks;
+
+    return visibleTasks
+      .filter(
+        (task) =>
+          !normalizedQuery ||
+          task.title.toLowerCase().includes(normalizedQuery) ||
+          task.desc.toLowerCase().includes(normalizedQuery),
+      )
+      .sort((a, b) =>
+        a.date === b.date ? a.time.localeCompare(b.time) : a.date.localeCompare(b.date),
+      );
+  }, [filter, normalizedQuery, tasks, todayTasks]);
 
   useEffect(() => {
     if (!pinnedToBottom.current) return;
@@ -165,7 +176,9 @@ export default function ChatView() {
           return (
             <div
               key={index}
-              className={`flex gap-4 animate-in fade-in slide-in-from-bottom-2 ${
+              className={`flex gap-4 ${
+                isLast ? 'animate-in fade-in slide-in-from-bottom-1 duration-200' : ''
+              } ${
                 message.role === 'user' ? 'flex-row-reverse self-end max-w-[70%]' : 'max-w-[85%]'
               }`}
             >
@@ -220,7 +233,7 @@ export default function ChatView() {
                             key={item.key}
                             type="button"
                             onClick={() => setFilter(item.key)}
-                            className={`text-[11px] font-bold px-3 py-1.5 rounded-full transition-colors ${
+                            className={`text-[11px] font-bold px-3 py-1.5 rounded-full active:scale-[0.97] transition-[background-color,color,box-shadow,transform] duration-200 ${
                               filter === item.key
                                 ? 'bg-blue-600 text-white shadow-sm'
                                 : 'bg-white/70 text-slate-400 hover:text-blue-500'
@@ -263,6 +276,7 @@ export default function ChatView() {
                               openTaskEditor({ taskId: task.id });
                             }
                           }}
+                          onEdit={() => openTaskEditor({ taskId: task.id })}
                           onToggle={() => toggleTask(task.id)}
                         />
                       ))
@@ -287,12 +301,12 @@ export default function ChatView() {
         <div ref={bottomRef} />
       </div>
 
-      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] sm:w-[85%] max-w-3xl bg-white/80 backdrop-blur-xl border border-white rounded-[32px] shadow-lg p-2 flex items-center gap-2 sm:gap-3">
+      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] sm:w-[85%] max-w-3xl bg-white/80 backdrop-blur-xl border border-white rounded-[32px] shadow-lg p-2 flex items-center gap-2 sm:gap-3 transition-[background-color,border-color,box-shadow] duration-200 focus-within:bg-white focus-within:border-blue-200 focus-within:shadow-xl">
         <button
           type="button"
           onClick={() => void send('帮我规划明天的安排', dateKeyFromOffset(1))}
           disabled={sending}
-          className="hidden sm:flex items-center gap-1 text-[11px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 px-3 py-2 rounded-full transition-colors shrink-0"
+          className="hidden sm:flex items-center gap-1 text-[11px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 active:scale-[0.97] disabled:opacity-50 px-3 py-2 rounded-full transition-[background-color,transform] duration-200 shrink-0"
         >
           <CalendarDays size={14} /> 规划明天
         </button>
@@ -300,7 +314,7 @@ export default function ChatView() {
           type="button"
           onClick={() => void send('帮我复盘一下今天', undefined, 'review')}
           disabled={sending}
-          className="hidden sm:flex items-center gap-1 text-[11px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 px-3 py-2 rounded-full transition-colors shrink-0"
+          className="hidden sm:flex items-center gap-1 text-[11px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 active:scale-[0.97] disabled:opacity-50 px-3 py-2 rounded-full transition-[background-color,transform] duration-200 shrink-0"
         >
           <MoonStar size={14} /> 复盘今天
         </button>
@@ -317,7 +331,7 @@ export default function ChatView() {
           type="button"
           onClick={handleSend}
           disabled={sending || !inputValue.trim()}
-          className="bg-blue-600 text-white px-6 py-3 rounded-[24px] text-sm font-semibold flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="bg-blue-600 text-white px-6 py-3 rounded-[24px] text-sm font-semibold flex items-center gap-2 hover:bg-blue-700 hover:shadow-md active:scale-[0.98] transition-[background-color,box-shadow,transform] duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Send size={18} /> {sending ? '思考中' : '发送'}
         </button>

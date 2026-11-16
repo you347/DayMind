@@ -14,6 +14,8 @@ const DAY_LABELS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
 export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewProps) {
   const [monthOffset, setMonthOffset] = useState(0);
+  /** 展开某一天的完整任务列表（每天只显示前 3 条，其余此前不可达） */
+  const [openDay, setOpenDay] = useState<string | null>(null);
   const openTaskEditor = useAppStore((state) => state.openTaskEditor);
 
   const now = useMemo(() => new Date(), []);
@@ -44,7 +46,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
 
   return (
     <div className="flex h-full animate-in fade-in slide-in-from-right-4 duration-700">
-      <div className="flex-1 p-8 overflow-y-auto scrollbar-hide">
+      <div className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8 overflow-y-auto scrollbar-hide">
         <header className="flex justify-between items-center mb-10">
           <div className="flex items-center gap-4">
             <button
@@ -75,8 +77,8 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
           </span>
         </header>
 
-        <div className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[40px] p-8 shadow-sm">
-          <div className="grid grid-cols-7 gap-4 mb-4">
+        <div className="min-w-0 bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[24px] sm:rounded-[40px] p-3 sm:p-6 lg:p-8 shadow-sm">
+          <div className="grid grid-cols-7 gap-1 sm:gap-4 mb-4">
             {DAY_LABELS.map((label) => (
               <div
                 key={label}
@@ -87,7 +89,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
             ))}
           </div>
 
-          <div className="grid grid-cols-7 auto-rows-[120px] gap-2">
+          <div className="grid grid-cols-7 auto-rows-[144px] gap-1 sm:gap-2">
             {Array.from({ length: leadingBlanks }, (_, index) => (
               <div key={`blank-${index}`} aria-hidden="true" />
             ))}
@@ -97,11 +99,13 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
               const key = dateKeyOf(year, monthIndex, day);
               const isToday = key === today;
               const dayTasks = tasksByDate[key] ?? [];
+              const isRightEdge = (leadingBlanks + index) % 7 >= 5;
+              const placeDetailsAbove = leadingBlanks + index >= 28;
 
               return (
                 <div
                   key={key}
-                  className={`relative p-3 rounded-[24px] border border-transparent transition-all overflow-hidden ${
+                  className={`relative min-w-0 p-2 sm:p-3 rounded-[24px] border border-transparent transition-all ${
                     isToday ? 'bg-white shadow-md ring-1 ring-blue-500/10' : ''
                   }`}
                 >
@@ -113,28 +117,97 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
                     {day}
                   </span>
 
-                  <div className="mt-2 space-y-1">
+                  <div className="mt-2 min-w-0 space-y-1">
                     {dayTasks.slice(0, 3).map((task) => (
                       <button
                         type="button"
                         key={task.id}
-                        title={`编辑：${task.title}`}
+                        aria-label={`编辑任务：${task.title}，${task.time}`}
                         onClick={() => openTaskEditor({ taskId: task.id })}
-                        className={`block w-full text-left text-[9px] font-bold p-1 px-2 rounded-lg truncate transition-opacity hover:opacity-80 ${
+                        className={`group/task relative flex h-5 w-full min-w-0 items-center rounded-md px-1.5 text-left text-[10px] font-bold leading-4 transition-colors hover:z-50 focus-visible:z-50 ${
                           task.completed
-                            ? 'bg-green-50 text-green-500 opacity-60'
-                            : 'bg-blue-50 text-blue-500'
+                            ? 'bg-green-50 text-green-600 hover:bg-green-100'
+                            : 'bg-blue-50 text-blue-600 hover:bg-blue-100'
                         }`}
                       >
-                        {task.title}
+                        <span
+                          className={`min-w-0 flex-1 truncate ${
+                            task.completed ? 'line-through' : ''
+                          }`}
+                        >
+                          {task.title}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={`pointer-events-none invisible absolute ${
+                            isRightEdge ? 'right-0' : 'left-0'
+                          } ${
+                            placeDetailsAbove
+                              ? 'bottom-[calc(100%+6px)]'
+                              : 'top-[calc(100%+6px)]'
+                          } z-50 block w-56 rounded-2xl border border-slate-100 bg-white p-3 text-left font-medium normal-case shadow-xl shadow-slate-200/60 opacity-0 transition-opacity duration-150 group-hover/task:visible group-hover/task:opacity-100 group-focus-visible/task:visible group-focus-visible/task:opacity-100`}
+                        >
+                          <span className="block whitespace-normal break-words text-sm font-bold leading-5 text-slate-800">
+                            {task.title}
+                          </span>
+                          <span className="mt-1 block text-[11px] font-bold text-blue-500 tabular-nums">
+                            {task.time}
+                            {task.duration ? ` · ${task.duration}` : ''}
+                            {task.completed ? ' · 已完成' : ''}
+                          </span>
+                          {task.desc && (
+                            <span className="mt-1.5 block whitespace-normal break-words text-xs font-normal leading-5 text-slate-500">
+                              {task.desc}
+                            </span>
+                          )}
+                          {task.location && (
+                            <span className="mt-1 block whitespace-normal break-words text-[11px] font-normal text-slate-400">
+                              地点：{task.location}
+                            </span>
+                          )}
+                        </span>
                       </button>
                     ))}
                     {dayTasks.length > 3 && (
-                      <div className="text-[9px] font-bold text-slate-500 pl-1">
+                      <button
+                        type="button"
+                        aria-expanded={openDay === key}
+                        aria-label={`展开 ${day} 日其余 ${dayTasks.length - 3} 个任务`}
+                        onClick={() => setOpenDay(openDay === key ? null : key)}
+                        className="flex h-5 w-full items-center whitespace-nowrap rounded text-left pl-1 text-[10px] font-bold text-slate-500 hover:text-blue-600"
+                      >
                         +{dayTasks.length - 3} 项
-                      </div>
+                      </button>
                     )}
                   </div>
+
+                  {openDay === key && (
+                    <div
+                      className={`absolute ${isRightEdge ? 'right-2' : 'left-2'} ${
+                        placeDetailsAbove ? 'bottom-full mb-1' : 'top-full -mt-1'
+                      } z-40 w-64 max-w-[calc(100vw-2rem)] bg-white rounded-xl border border-slate-100 shadow-xl p-1.5 max-h-48 overflow-y-auto space-y-1`}
+                    >
+                      {dayTasks.map((task) => (
+                        <button
+                          type="button"
+                          key={task.id}
+                          title={`${task.time} ${task.title}${task.desc ? `\n${task.desc}` : ''}`}
+                          onClick={() => {
+                            setOpenDay(null);
+                            openTaskEditor({ taskId: task.id });
+                          }}
+                          className={`flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-bold transition-colors hover:bg-blue-50 ${
+                            task.completed ? 'text-slate-400' : 'text-slate-600'
+                          }`}
+                        >
+                          <span className="shrink-0 text-slate-400 tabular-nums">{task.time}</span>
+                          <span className={`min-w-0 flex-1 truncate ${task.completed ? 'line-through' : ''}`}>
+                            {task.title}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   {isToday && (
                     <div className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-1 bg-blue-500 rounded-b-full" />

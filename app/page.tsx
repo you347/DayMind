@@ -76,6 +76,7 @@ export default function DayMindAgentUI() {
   };
 
   const hasTodayTasks = tasks.some((task) => task.date === todayKey());
+  const activeLabel = NAV_ITEMS.find((item) => item.view === activeView)?.label ?? 'DayMind';
 
   return (
     <div
@@ -102,12 +103,15 @@ export default function DayMindAgentUI() {
                 </button>
               </span>
             ) : (
-              <>
-                <span className="truncate sm:hidden">DayMind</span>
-                <span className="hidden sm:inline truncate">
+              <div className="min-w-0">
+                <span className="truncate font-extrabold sm:hidden">DayMind</span>
+                <span className="hidden sm:block truncate text-sm font-extrabold text-slate-800">
+                  {activeLabel}
+                </span>
+                <span className="hidden sm:block truncate mt-0.5 text-[10px] font-medium text-slate-400">
                   {ready ? '今天也要温柔对待自己 🌸' : '正在加载你的计划…'}
                 </span>
-              </>
+              </div>
             )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -125,7 +129,7 @@ export default function DayMindAgentUI() {
             <button
               type="button"
               onClick={() => openTaskEditor()}
-              className="flex items-center gap-1.5 bg-blue-600 text-white text-xs font-bold px-3 py-2 rounded-xl hover:bg-blue-700 transition-colors"
+              className="flex items-center gap-1.5 bg-blue-600 text-white text-xs font-bold px-3 py-2 rounded-xl shadow-sm hover:bg-blue-700 hover:shadow-md active:scale-[0.97] transition-[background-color,box-shadow,transform] duration-200"
             >
               <Plus size={16} />
               <span className="hidden sm:inline">新建任务</span>
@@ -151,11 +155,16 @@ export default function DayMindAgentUI() {
           </div>
         </header>
 
-        <div
-          key={activeView}
-          className="flex-1 overflow-hidden flex flex-col animate-in fade-in slide-in-from-bottom-1 duration-300"
-        >
-          {activeView === 'today' && <ChatView />}
+        <div className="flex-1 overflow-hidden flex flex-col">
+          <div
+            className={
+              activeView === 'today'
+                ? 'flex h-full min-h-0 flex-1 flex-col animate-in fade-in duration-200'
+                : 'hidden'
+            }
+          >
+            <ChatView />
+          </div>
           {activeView === 'calendar' && <CalendarView tasks={tasks} onToggleTask={toggleTask} />}
           {activeView === 'insights' && (
             <div className="h-full overflow-y-auto scrollbar-hide">

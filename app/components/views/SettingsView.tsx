@@ -2,6 +2,7 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { BellRing, Download, HardDrive, MapPin, MessageSquare, MonitorDown, Sliders, User, Volume2, VolumeX } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { playChime, primeChime } from '../../../lib/chime';
 
 type PermissionState = NotificationPermission | 'unsupported';
 
@@ -255,26 +256,41 @@ export default function SettingsView() {
             <div className="min-w-0">
               <p className="text-sm font-bold text-slate-700">提醒提示音</p>
               <p className="text-xs text-slate-500 mt-0.5">
-                任务到点时播放一声轻柔的双音提示（需先在页面上有过点击）。
+                任务到点时播放提示音，分段提醒会用更明显的三连音（需先在页面上有过点击）。
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={preferences.reminderSound}
-            aria-label="提醒提示音"
-            onClick={() => updatePreferences({ reminderSound: !preferences.reminderSound })}
-            className={`w-12 h-6 rounded-full relative p-1 shrink-0 transition-colors ${
-              preferences.reminderSound ? 'bg-blue-500' : 'bg-slate-200'
-            }`}
-          >
-            <span
-              className={`block w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${
-                preferences.reminderSound ? 'translate-x-6' : 'translate-x-0'
+          <div className="flex items-center gap-2 shrink-0">
+            {preferences.reminderSound && (
+              <button
+                type="button"
+                onClick={() => {
+                  // 试听本身就是用户手势，可同时解锁音频上下文
+                  primeChime();
+                  playChime('nudge');
+                }}
+                className="text-[11px] font-bold text-slate-500 hover:text-blue-600 px-3 py-2 rounded-xl hover:bg-white/70 transition-colors"
+              >
+                试听
+              </button>
+            )}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={preferences.reminderSound}
+              aria-label="提醒提示音"
+              onClick={() => updatePreferences({ reminderSound: !preferences.reminderSound })}
+              className={`w-12 h-6 rounded-full relative p-1 shrink-0 transition-colors ${
+                preferences.reminderSound ? 'bg-blue-500' : 'bg-slate-200'
               }`}
-            />
-          </button>
+            >
+              <span
+                className={`block w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${
+                  preferences.reminderSound ? 'translate-x-6' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
         </div>
       </section>
 

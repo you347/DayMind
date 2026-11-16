@@ -434,7 +434,8 @@ function TaskEditorForm({ task, defaultDate }: { task?: TaskData; defaultDate: s
           {error && <p className="text-xs font-bold text-rose-500">{error}</p>}
         </div>
 
-        <div className="flex items-center justify-between gap-3 mt-6">
+        {/* 操作区吸底：表单较长时「删除 / 保存」也不会被滚出视野 */}
+        <div className="sticky bottom-0 -mx-6 -mb-6 mt-6 px-6 py-4 bg-white/95 backdrop-blur border-t border-slate-100 rounded-b-[32px] flex items-center justify-between gap-3">
           {task ? (
             <button
               type="button"

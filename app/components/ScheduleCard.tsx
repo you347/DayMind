@@ -5,6 +5,7 @@ import {
   Briefcase,
   CheckCircle2,
   Coffee,
+  Pencil,
   Repeat,
   Sparkles,
 } from 'lucide-react';
@@ -36,17 +37,26 @@ interface ScheduleCardProps {
   /** 列表中的序号，用于交错入场动画 */
   index?: number;
   onClick?: () => void;
+  /** 直接打开编辑弹窗；不依赖右侧详情面板，任何宽度都能改/删 */
+  onEdit?: () => void;
   onToggle: () => void;
 }
 
-export default function ScheduleCard({ task, active, index = 0, onClick, onToggle }: ScheduleCardProps) {
+export default function ScheduleCard({
+  task,
+  active,
+  index = 0,
+  onClick,
+  onEdit,
+  onToggle,
+}: ScheduleCardProps) {
   return (
     <div
       style={{
-        animationDelay: `${Math.min(index, 8) * 60}ms`,
+        animationDelay: `${Math.min(index, 4) * 35}ms`,
         animationFillMode: 'backwards',
       }}
-      className={`group flex items-center gap-2 rounded-[24px] border p-3.5 transition-all animate-in fade-in slide-in-from-bottom-2 duration-500 hover:-translate-y-0.5 hover:shadow-md ${
+      className={`group flex items-center gap-2 rounded-[24px] border p-3.5 animate-in fade-in slide-in-from-bottom-1 duration-200 transition-[background-color,border-color,box-shadow,transform] hover:-translate-y-0.5 hover:shadow-md ${
         active
           ? 'bg-white border-blue-200 shadow-md ring-2 ring-blue-50'
           : 'bg-white/60 border-slate-100 hover:bg-white'
@@ -56,7 +66,7 @@ export default function ScheduleCard({ task, active, index = 0, onClick, onToggl
         type="button"
         aria-label={task.completed ? `取消完成：${task.title}` : `完成：${task.title}`}
         onClick={onToggle}
-        className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center transition-all active:scale-90 ${
+        className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center transition-[transform,background-color,box-shadow] duration-200 active:scale-95 ${
           task.completed
             ? 'bg-green-500 text-white shadow-inner'
             : COLOR_MAP[task.color] ?? COLOR_MAP.blue
@@ -79,7 +89,7 @@ export default function ScheduleCard({ task, active, index = 0, onClick, onToggl
         <span className={`flex min-w-0 flex-col gap-0.5 ${task.completed ? 'opacity-40' : ''}`}>
           <span className="flex min-w-0 items-center gap-2">
             <span
-              className={`truncate text-[15px] font-bold ${
+              className={`truncate text-[15px] font-extrabold ${
                 task.completed ? 'line-through text-slate-400' : 'text-slate-700'
               }`}
             >
@@ -104,15 +114,27 @@ export default function ScheduleCard({ task, active, index = 0, onClick, onToggl
               </span>
             )}
           </span>
-          <span className="truncate text-xs text-slate-500">
+          <span className="truncate text-xs leading-5 text-slate-400">
             {task.desc}
             {task.duration ? ` · ${task.duration}` : ''}
           </span>
         </span>
-        <span className="shrink-0 ml-1 text-[13px] font-bold text-slate-500 tabular-nums">
+        <span className="shrink-0 ml-1 text-[13px] font-extrabold text-slate-600 tabular-nums">
           {task.time}
         </span>
       </button>
+
+      {onEdit && (
+        <button
+          type="button"
+          onClick={onEdit}
+          aria-label={`编辑任务：${task.title}`}
+          title="编辑任务"
+          className="shrink-0 p-2 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+        >
+          <Pencil size={15} />
+        </button>
+      )}
     </div>
   );
 }

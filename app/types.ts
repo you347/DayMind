@@ -23,6 +23,8 @@ export interface SubtaskData {
 
 export interface TaskData {
   id: string;
+  /** 创建时间（ISO）；分段提醒以它为计时起点 */
+  createdAt?: string;
   /** 本地日期 YYYY-MM-DD；旧数据可能缺失，按“今天”处理 */
   date: string;
   time: string;
