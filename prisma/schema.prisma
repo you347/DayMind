@@ -1,0 +1,114 @@
+// Prisma schema：单用户本地优先，SQLite 作为默认数据源
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Task {
+  id               String   @id @default(cuid())
+  date             String // 本地日期 YYYY-MM-DD
+  time             String
+  title            String
+  desc             String   @default("")
+  color            String   @default("blue")
+  icon             String   @default("Activity")
+  duration         String?
+  location         String?
+  completed        Boolean  @default(false)
+  priority         String   @default("medium")
+  estimatedMinutes Int?
+  reminderAt       String? // ISO 时间字符串，由客户端按本地时区解释
+  source           String   @default("user")
+  repeatRule       String   @default("none") // none | daily | weekdays | weekly，新建时展开为具体日期
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  subtasks         Subtask[]
+
+  @@index([date])
+}
+
+// 任务子项（检查清单），随任务一起展示与勾选
+model Subtask {
+  id        String   @id @default(cuid())
+  taskId    String
+  title     String
+  completed Boolean  @default(false)
+  position  Int      @default(0) // 同一任务内的展示顺序
+  createdAt DateTime @default(now())
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+}
+
+// 每日习惯（如喝水、阅读），打卡记录在 HabitCheck
+model Habit {
+  id        String       @id @default(cuid())
+  name      String
+  icon      String       @default("Droplets") // lucide 图标名，由客户端映射
+  color     String       @default("blue")
+  createdAt DateTime     @default(now())
+  checks    HabitCheck[]
+
+  @@index([createdAt])
+}
+
+// 每天一次打卡（habitId + date 唯一），date 为本地日期 YYYY-MM-DD
+model HabitCheck {
+  id      String @id @default(cuid())
+  habitId String
+  date    String
+  habit   Habit  @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, date])
+  @@index([date])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  role      String // user | ai
+  content   String
+  showTasks Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Preference {
+  id          String   @id @default("default")
+  displayName String   @default("DayMind 用户")
+  tone        Int      @default(35)
+  detailed    Boolean  @default(false)
+  energy      Int      @default(75)
+  mood        String   @default("peaceful")
+  /** 任务到点时是否播放提示音 */
+  reminderSound Boolean @default(true)
+  /** 天气城市（空字符串 = 使用服务端 WEATHER_CITY，未配置则默认北京） */
+  city        String   @default("")
+  updatedAt   DateTime @updatedAt
+}
+
+// 番茄专注会话记录（完成或中途停止都记录，用于真实专注统计）
+model FocusSession {
+  id         String   @id @default(cuid())
+  taskId     String
+  startedAt  DateTime // 会话开始时间
+  durationMs Int // 实际专注时长（毫秒）
+  completed  Boolean  @default(true) // 是否自然完成（false = 中途停止）
+  createdAt  DateTime @default(now())
+
+  @@index([startedAt])
+}
+
+// 心情与能量历史（每次 AI 对话产出 meta 时追加，用于数据洞察趋势）
+model MoodLog {
+  id        String   @id @default(cuid())
+  mood      String
+  energy    Int
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

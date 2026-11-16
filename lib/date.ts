@@ -1,0 +1,31 @@
+/** 以本地时区输出 YYYY-MM-DD，避免使用 toISOString 导致的日期偏移 */
+export function toDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function todayKey(): string {
+  return toDateKey(new Date());
+}
+
+export function dateKeyOf(year: number, monthIndex: number, day: number): string {
+  return toDateKey(new Date(year, monthIndex, day));
+}
+
+export function dateKeyFromOffset(offsetDays: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  return toDateKey(date);
+}
+
+/** 最近 count 天（含今天），从旧到新 */
+export function recentDateKeys(count: number): string[] {
+  return Array.from({ length: count }, (_, index) => dateKeyFromOffset(index - (count - 1)));
+}
+
+export function weekdayLabel(dateKey: string): string {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('zh-CN', { weekday: 'short' });
+}
