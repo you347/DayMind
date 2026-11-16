@@ -147,6 +147,7 @@ interface CacheEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
+const inFlight = new Map<string, Promise<WeatherSummary>>();
 
 /** 城市优先级：显式传入 > 服务端 WEATHER_CITY > 北京 */
 export function resolveCity(input?: string | null): string {
@@ -391,12 +392,23 @@ export async function getWeatherSummary(cityInput?: string | null): Promise<Weat
     return cached.summary;
   }
 
-  const summary = await fetchWeather(key);
-  cache.set(key, {
-    summary,
-    expiresAt: Date.now() + (summary.available ? CACHE_TTL_MS : FAILURE_TTL_MS),
-  });
-  return summary;
+  let pending = inFlight.get(key);
+  if (!pending) {
+    pending = fetchWeather(key).then((summary) => {
+      cache.set(key, {
+        summary,
+        expiresAt: Date.now() + (summary.available ? CACHE_TTL_MS : FAILURE_TTL_MS),
+      });
+      return summary;
+    });
+    inFlight.set(key, pending);
+  }
+
+  try {
+    return await pending;
+  } finally {
+    if (inFlight.get(key) === pending) inFlight.delete(key);
+  }
 }
 
 /** 选中目标日期的天气，找不到时退回当天 */
@@ -424,4 +436,5 @@ export function formatWeatherForPrompt(
 /** 测试用：清空缓存 */
 export function clearWeatherCache(): void {
   cache.clear();
+  inFlight.clear();
 }

@@ -182,6 +182,20 @@ describe('fetchWeather', () => {
     expect(second.available).toBe(true);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
+
+  it('缓存未命中时合并同一城市的并发请求', async () => {
+    const fetchImpl = createFetch();
+    vi.stubGlobal('fetch', fetchImpl);
+
+    const results = await Promise.all([
+      getWeatherSummary('北京'),
+      getWeatherSummary('北京'),
+      getWeatherSummary('北京'),
+    ]);
+
+    expect(results.every((summary) => summary.available)).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('formatWeatherForPrompt', () => {
