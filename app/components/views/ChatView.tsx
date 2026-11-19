@@ -1,6 +1,15 @@
 'use client';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, MoonStar, RefreshCw, Search, Send, Sparkles, User } from 'lucide-react';
+import {
+  BarChart3,
+  CalendarDays,
+  MoonStar,
+  RefreshCw,
+  Search,
+  Send,
+  Sparkles,
+  User,
+} from 'lucide-react';
 import { isTaskOnDate, useAppStore } from '../../store/useAppStore';
 import { dateKeyFromOffset, todayKey } from '../../../lib/date';
 import { requestChatStream } from '../../../lib/api';
@@ -8,6 +17,8 @@ import ScheduleCard from '../ScheduleCard';
 import WeatherCard from '../WeatherCard';
 
 type TaskFilter = 'today' | 'all' | 'done';
+
+type ChatMode = 'plan' | 'review' | 'weekly-review';
 
 const FILTERS: { key: TaskFilter; label: string }[] = [
   { key: 'today', label: '今天' },
@@ -20,7 +31,7 @@ export default function ChatView() {
   const [failedPrompt, setFailedPrompt] = useState<{
     text: string;
     targetDate?: string;
-    mode: 'plan' | 'review';
+    mode: ChatMode;
   } | null>(null);
   const [filter, setFilter] = useState<TaskFilter>('today');
   const [query, setQuery] = useState('');
@@ -86,7 +97,7 @@ export default function ChatView() {
     bottomRef.current?.scrollIntoView({ block: 'end' });
   }, [chatHistory.length, sending]);
 
-  const send = async (rawText: string, targetDate?: string, mode: 'plan' | 'review' = 'plan') => {
+  const send = async (rawText: string, targetDate?: string, mode: ChatMode = 'plan') => {
     const text = rawText.trim();
     if (!text || useAppStore.getState().sending) return;
 
@@ -132,6 +143,10 @@ export default function ChatView() {
       );
       if (data.meta) applyMeta(data.meta);
       if (data.plan && data.plan.length > 0) applyPlan(data.plan);
+      // ops 直接改了服务端数据（完成/改期/删除/重复任务），拉一次快照让界面同步
+      if (data.opsApplied && data.opsApplied.ok + data.opsApplied.failed > 0) {
+        void useAppStore.getState().bootstrap();
+      }
       replaceLastMessage(data.reply, data.planApplied);
     } catch (error) {
       const message = error instanceof Error ? error.message : '未知错误';
@@ -317,6 +332,14 @@ export default function ChatView() {
           className="hidden sm:flex items-center gap-1 text-[11px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 active:scale-[0.97] disabled:opacity-50 px-3 py-2 rounded-full transition-[background-color,transform] duration-200 shrink-0"
         >
           <MoonStar size={14} /> 复盘今天
+        </button>
+        <button
+          type="button"
+          onClick={() => void send('帮我看看这周的状态', undefined, 'weekly-review')}
+          disabled={sending}
+          className="hidden md:flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 active:scale-[0.97] disabled:opacity-50 px-3 py-2 rounded-full transition-[background-color,transform] duration-200 shrink-0"
+        >
+          <BarChart3 size={14} /> 每周洞察
         </button>
         <input
           ref={inputRef}

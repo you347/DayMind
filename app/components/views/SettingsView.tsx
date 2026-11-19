@@ -3,6 +3,8 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { BellRing, Download, HardDrive, MapPin, MessageSquare, MonitorDown, Sliders, User, Volume2, VolumeX } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { playChime, primeChime } from '../../../lib/chime';
+import AccountSection from '../AccountSection';
+import ApiKeySection from '../ApiKeySection';
 
 type PermissionState = NotificationPermission | 'unsupported';
 
@@ -115,6 +117,10 @@ export default function SettingsView() {
         <p className="text-slate-500 text-sm mt-1">管理你的偏好与 AI 交互风格</p>
         <p className="text-xs text-slate-400 mt-1">所有修改会自动保存到本机数据库，刷新后依然生效。</p>
       </header>
+
+      <AccountSection />
+
+      <ApiKeySection />
 
       <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[32px] p-6 flex flex-col sm:flex-row sm:items-center gap-5 sm:justify-between">
         <div className="flex items-center gap-4">
