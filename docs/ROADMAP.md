@@ -2,7 +2,7 @@
 
 ## 文档说明
 
-- 本文记录 DayMind 截至 **2026-11-16** 的已完成阶段、当前基线与后续方向。
+- 本文记录 DayMind 截至 **2026-11-17** 的已完成阶段、当前基线与后续方向。
 - 依据：当前工作区代码、`prisma/migrations`、`package.json`、`next.config.ts`、CI 配置与 `git log`。
 - 需要说明的是，仓库 `git log` 目前只有两个提交（脚手架、早期 API 接入），P2 之后的功能主要存在于工作区文件中，尚未形成提交历史。因此阶段划分以迁移目录和代码现状为准，提交记录只作参考。
 - 本文只做规划，不代表已排期；未完成项需要在动手前单独确认范围与验收标准。
@@ -20,7 +20,8 @@
 | P3-D | PWA 与数据导出 | 已完成 | `app/manifest.ts`、`public/sw.js`、`/api/export` |
 | P4-A | 重复任务与提醒增强 | 已完成 | 迁移 `20261116183000_add_repeat_rule_and_reminder_sound` |
 | P4-B | 天气感知与规划增强 | 已完成 | `lib/weather.ts`、`/api/weather`、迁移 `20261116190000_add_preference_city` |
-| P5 | 可靠性、部署与体验增强 | 待规划 | 见「后续方向」 |
+| P4-C | 账号体系与多用户数据隔离 | 已完成 | `lib/auth/*`、`app/login`、迁移 `20261117193000_add_auth` |
+| P5 | 可靠性、部署与体验增强 | 进行中（P5-A 部分完成） | 见「后续方向」 |
 
 ## 已完成阶段
 
@@ -134,42 +135,75 @@
 - `POST /api/chat` 的 plan 模式把目标日期天气拼入系统提示，要求模型在安排与回复中自然考虑天气；review 模式不注入天气。
 - `lib/weather.test.ts`：9 个用例覆盖映射、城市解析、缓存、超时与失败降级。
 
-## 当前基线（2026-11-16）
+### P4-C · 账号体系与多用户数据隔离
+
+**目标**：从「单用户无鉴权」升级为同一实例上可注册多个独立个人账号，同时保证升级前的数据不丢。
+
+**交付**
+
+- `User` / `Session` 模型与迁移 `20261117193000_add_auth`：所有业务表加 `userId` 外键（级联删除），索引改为 `(userId, …)` 组合；`Preference` 改用 `userId` 做主键。
+- `lib/auth/`：组合根 + 依赖注入的账号模块（`service` / `session` / `password` / `credentials` / `guard` / `rate-limit` / `errors`），路由只依赖 `index.ts` 的装配结果。
+- 密码：Node 内置 scrypt（N=16384, r=8, p=1）+ 16 字节随机盐，格式 `scrypt$N$r$p$salt$hash`，校验用 `timingSafeEqual`；参数写在哈希里，后续调参不废旧密码。
+- 会话：256 位随机令牌放 HttpOnly cookie，库里只存 SHA-256 摘要；30 天过期，剩余不足 20 天滑动续期；HTTPS 请求自动加 `Secure`。
+- 注册 / 登录 / 登出 / me / 改密 5 个接口；登录按 IP（20/5min）与邮箱（10/5min）双重限流，成功即解封该邮箱；邮箱不存在时也跑一次同开销哈希，避免时间侧信道。
+- 旧数据接管：迁移把历史数据挂到不可登录的 `legacy-owner`，第一个注册账号在事务里整体改归属并继承偏好（语调/城市/能量等），随后删除占位账号。
+- 前端：`/login` 登录注册页（已登录访问会跳回首页）、首页服务端会话校验、设置页账号区（邮箱/验证/改密码/退出登录）、任意接口 401 自动跳登录。
+- 邮件能力：`lib/mail/` 基于 nodemailer + SMTP（默认 QQ 邮箱 465/TLS），邮件发送失败统一返回 503，不影响登录与日程。
+- 邮箱验证与找回密码：`EmailToken` 只存 6 位验证码的 HMAC 摘要，10 分钟有效、最多 5 次尝试；注册后可发验证码验证邮箱，忘记密码通过验证码重置并踢掉所有会话；找回密码对不存在的邮箱静默返回成功，避免枚举。
+- 发送限流：验证码每账号 3 封/10 分钟，找回按邮箱 3 封/10 分钟 + IP 10 封/小时；验证码邮件昵称做 HTML 转义。
+- 数据隔离：所有查询与更新都带 `userId`，别人的资源统一返回 404；接口层过滤 + 外键约束双层兜底。
+
+## 当前基线（2026-11-17）
 
 **数据与接口**
 
-- 8 个 Prisma 模型、6 个迁移。
-- 15 个 Route Handler 文件，覆盖 state、chat、tasks、subtasks、habits、focus、mood、weather、preferences、export、health。
-- SQLite 单库，无账号体系，按单用户单机运行。
+- 12 个 Prisma 模型、11 个迁移（含 `User`（username/email 双唯一） / `Session` / `EmailToken` 与全表 `userId`）。
+- 24 个 Route Handler 文件，覆盖 auth（register/login/logout/me/password/forgot/reset/verify）、state、chat、tasks、subtasks、habits、focus、mood、weather、preferences、export、health。
+- SQLite 单库，邮箱 + 密码账号，数据按 `userId` 隔离；同一实例可注册多个独立个人账号。
+- 会话：HttpOnly cookie + 数据库令牌摘要，30 天滑动过期，改密码踢掉其它设备。
 
 **前端**
 
-- 5 个视图：`ChatView`、`CalendarView`、`InsightsView`、`HabitsView`、`SettingsView`。
-- 全局单 store；服务端快照启动；任务 CRUD 乐观更新与回滚。
-- 桌面侧边栏（≥768px）、右侧面板（≥1280px）、移动端顶部导航。
+- 5 个视图：`ChatView`、`CalendarView`、`InsightsView`、`HabitsView`、`SettingsView`；登录页 + 设置页账号区。
+- 首页在服务端校验会话，未登录直接跳 `/login`，不会先渲染主界面再闪一下。
+- Zustand 按域拆 7 个 slice（ui/auth/task/chat/preference/focus/editor），`useAppStore` 只做组合；服务端快照启动；任务 CRUD 乐观更新与回滚。
+- 桌面侧边栏（≥768px）、右侧面板（≥1280px）、移动端顶部导航；非首屏视图用 `next/dynamic` 懒加载。
 - 快捷键 `N` 新建任务、`/` 聚焦聊天。
 
 **质量**
 
-- 6 个测试文件、42 个用例，覆盖 schema、重复规则、日期、环境变量、流式 JSON 提取与天气降级。
-- CI 执行迁移、lint、测试、构建。
+- 19 个测试文件、139 个用例：15 个文件是 node 环境的纯函数/schema 测试，4 个文件是 jsdom 组件测试（TaskEditor / AuthForm / AccountSection / ReminderWatcher，含 4 条 a11y 回归）。
+- 10 条 Playwright E2E：四字段注册进首页、账号+密码登录、邮箱+密码登录、邮箱验证码登录、登录失败、新建→完成→刷新、忘记密码、导出，以及登录页/首页首屏脚本体积门；跑在独立 `e2e.db` 与本地 SMTP sink 上，默认用本机 Edge（`PW_CHANNEL` 可覆盖）。
+- 两道非测试质量门：`check:errors`（错误码契约）与 `check:bundle`（gzip 体积预算）。
+- CI 两条 job：`ci` 执行迁移、lint、typecheck、错误码契约、测试、构建、总量体积预算；`e2e` 装 chromium 后跑 8 条浏览器用例（含首屏体积门）。
 - 当前没有组件测试、E2E 测试，也没有 AI 输出的离线评测集。
 
 ## 后续方向
 
-以下按优先级排列，未排期。每项在开始前应先确认是否仍符合「单用户本地优先」的产品边界。
+以下按优先级排列，未排期。每项在开始前应先确认是否仍符合「本地优先的个人账号」这一产品边界。
 
 ### P5-A · 数据可靠性与部署（优先级最高）
 
 **目标**：让数据可迁移、可恢复，并让部署路径明确。
+
+**已完成（2026-11-17）**
+
+- 写请求来源守卫：校验 `Sec-Fetch-Site` 与 `Origin`/`Host`，挡掉跨站写与 DNS rebinding。
+- `readJsonBody` 改为流式限额读取，超限立即取消，不会先把大包读进内存。
+- 限流抽成 `lib/rate-limit.ts`，`/api/chat` 与 `/api/export` 共用，并给 Map 加了内存上界。
+- 启动期配置校验（`instrumentation.ts`）与 `/api/health` 的 `aiConfigured` 字段。
+- 安全响应头（CSP、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、生产环境 HSTS）与关闭 `X-Powered-By`。
+- `npm run start:local` 只监听 `127.0.0.1`；README 补充反向代理、HTTPS 与鉴权前提。
+- 示例数据播种改用 `AppMeta` 显式标记，用户清空数据后重启不会被重新塞入示例任务/习惯。
+- `app/error.tsx` 路由级错误边界，渲染异常不再落到 Next 默认报错页。
 
 候选任务：
 
 1. **备份恢复**：新增导入接口与设置页恢复入口；导出格式加 `schemaVersion`，导入前做 Zod 校验与冲突策略（覆盖/合并）。
 2. **PostgreSQL 路径**：抽象数据库配置；提供从 SQLite 迁移到 Postgres 的操作文档与脚本；确认 Prisma 迁移是否需要重建。
 3. **限流与日志外置**：把进程内限流替换为可配置存储（单机可继续内存，多实例用 Redis）；统一 `focus` / `mood` 等路由的日志到 `lib/http.ts`。
-4. **启动期配置校验**：把 AI 环境变量校验从「首次请求」前移到服务启动/健康检查，避免上线后才发现配置错误。
-5. **部署说明**：明确本地运行、局域网访问、反向代理与 HTTPS 的前提；在没有鉴权前，默认只监听本机。
+4. **启动期配置校验**：已完成「启动时校验并打日志」，仍需决定生产环境是否改为启动失败（fail-fast）。
+5. **部署说明**：已完成前置条件与监听地址说明，反向代理示例（Nginx）仍待补。
 
 **验收**：全新环境按文档可完成安装、迁移、启动；导出文件可重新导入且数量一致；配置错误在健康检查中可见。
 
@@ -231,21 +265,20 @@
 
 | 项 | 现状 | 影响 | 建议 |
 | --- | --- | --- | --- |
-| 无鉴权 | 所有 API 对外开放 | 不能直接公网部署 | 先限定本机监听；需要远程访问时再加认证 |
-| 限流在内存 | `Map` 按 IP 计数 | 多实例失效、重启清零 | 单机可接受；多实例换共享存储 |
-| 环境变量懒校验 | 首次 AI 请求才校验 | 启动成功但聊天必失败 | 前移到启动或 `/api/health` |
+| 账号只在本机 | 邮箱 + 密码 + SMTP 验证/找回 | 依赖外部 SMTP，离线时无法验证或找回 | 对外开放前加反向代理鉴权；邮件失败时仍可用密码登录 |
+| 限流在内存 | `Map` 按用户/IP/邮箱计数 | 多实例失效、重启清零 | 单机可接受；多实例换共享存储 |
+| 环境变量校验不阻塞启动 | 启动打日志，`/api/health` 暴露状态 | 配置错误仍可能到首次对话才暴露 | 生产环境可改为 fail-fast |
 | 重复任务展开 30 天 | 独立任务行 | 无法整组编辑、长期会累积数据 | 升级为系列 + 例外模型 |
 | 提醒依赖页面 | 30 秒轮询 | 页面关闭不提醒 | 评估 Web Push / 后台调度 |
 | 只有导出 | `/api/export` | 换机恢复靠手工 | 增加导入与格式版本 |
 | 日历仅月视图 | 「周」按钮无行为 | 交互暗示未兑现 | 实现周视图或移除按钮 |
-| `.env.example` 被忽略 | `.gitignore` 规则 `.env*` | 新克隆没有模板 | 改为忽略 `.env` / `.env.local`，单独放行示例文件 |
+| 旧数据只归第一个账号 | 迁移后挂 `legacy-owner` | 第二个账号从空白开始 | 注册页已提示；如需拆分需手工处理 |
 | 提交历史不完整 | 只有 2 个提交 | 难以追溯变更 | 在阶段性工作完成后形成提交与标签 |
-| 日志实现分散 | 部分路由手写 JSON 日志 | 字段不完全一致 | 统一走 `lib/http.ts` 的 `logApi` |
-| 对话快照取最早 100 条 | `orderBy: { createdAt: 'asc' }, take: 100` | 对话超过 100 条后，刷新页面看不到最新消息 | 改为按 `desc` 取最近 100 条后反转 |
+| 日志实现分散 | chat 路由自带 log 实现 | 字段与 `logApi` 略有差异 | 统一走 `lib/http.ts` 的 `logApi` |
 
 ## 暂缓事项
 
-- 多人协作、组织/权限、评论与共享日程：与当前单用户定位冲突，需先有账号体系。
+- 多人协作、组织/权限、评论与共享日程：账号体系已有，但产品定位仍是「个人日程」，不做组织与共享。
 - 微服务拆分、消息队列、GraphQL：当前体量不需要，先保持单体 Route Handlers。
 - 自研模型或本地推理运行时：继续使用 OpenAI 兼容接口，重点放在可靠性与评测。
 - 复杂主题系统与组件库迁移：现有 Tailwind + 自定义组件足够，优先解决功能与数据问题。

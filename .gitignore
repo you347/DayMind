@@ -38,6 +38,15 @@ yarn-error.log*
 # local sqlite database
 /prisma/dev.db
 /prisma/dev.db-journal
+# 迁移前的临时备份与测试库，不要入库
+/prisma/*.db.backup-*
+/prisma/e2e-*.db
+/prisma/e2e-*.db-journal
+# E2E（C6）：独立测试库、本地 SMTP 收件日志与 Playwright 产物
+/prisma/e2e.db*
+/.e2e-inbox.log
+/test-results
+/playwright-report
 
 # vercel
 .vercel

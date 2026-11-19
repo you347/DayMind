@@ -10,6 +10,13 @@ export function todayKey(): string {
   return toDateKey(new Date());
 }
 
+/** 以本地时区输出 HH:mm，供 AI 判断当天哪些时间已经过去 */
+export function toTimeKey(date: Date): string {
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
 export function dateKeyOf(year: number, monthIndex: number, day: number): string {
   return toDateKey(new Date(year, monthIndex, day));
 }

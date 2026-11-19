@@ -66,14 +66,23 @@ export default function ReminderWatcher() {
       setToast(payload);
       if (reminderSound) playChime(payload.kind === 'progress' ? 'nudge' : 'reminder');
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        const notification = new Notification(
-          payload.kind === 'progress' ? 'DayMind 进度提醒' : 'DayMind 提醒',
-          { body: payload.kind === 'progress' ? payload.text : `${payload.title}（${payload.time}）` },
-        );
-        notification.onclick = () => {
-          window.focus();
-          notification.close();
-        };
+        // 移动端 Chrome 的 Notification 构造函数会直接抛错（必须走 Service Worker），
+        // 包一层避免整轮提醒检查被打断
+        try {
+          const notification = new Notification(
+            payload.kind === 'progress' ? 'DayMind 进度提醒' : 'DayMind 提醒',
+            {
+              body:
+                payload.kind === 'progress' ? payload.text : `${payload.title}（${payload.time}）`,
+            },
+          );
+          notification.onclick = () => {
+            window.focus();
+            notification.close();
+          };
+        } catch (error) {
+          console.warn('[reminder] system notification failed', error);
+        }
       }
     },
     [reminderSound],
@@ -158,9 +167,11 @@ export default function ReminderWatcher() {
   if (!toast) return null;
 
   return (
+    // 容器带交互按钮，不能整体做成 live region（读屏会把按钮当播报内容，且重复朗读）；
+    // 只让文字部分承担 role="status"，按钮留在 live region 之外。
     <div
-      role="status"
-      aria-live="polite"
+      role="group"
+      aria-label="任务提醒"
       className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-slate-900 text-white text-sm font-bold px-4 py-3 rounded-2xl shadow-xl animate-in slide-in-from-bottom-2 max-w-[calc(100vw-3rem)]"
     >
       {toast.kind === 'progress' ? (
@@ -168,11 +179,14 @@ export default function ReminderWatcher() {
       ) : (
         <BellRing size={16} className="text-blue-300 shrink-0" />
       )}
-      <span className="min-w-0">{toast.text}</span>
+      <span role="status" aria-live="polite" aria-atomic="true" className="min-w-0">
+        {toast.text}
+      </span>
       {toast.kind === 'schedule' && (
         <button
           type="button"
           onClick={handleSnooze}
+          aria-label={`5 分钟后再次提醒「${toast.title}」`}
           className="flex items-center gap-1 text-[11px] font-bold text-blue-200 hover:text-white px-2 py-1 rounded-full hover:bg-white/10 transition-colors shrink-0"
         >
           <Clock size={12} />

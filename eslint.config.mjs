@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Playwright 产物（HTML 报告里是打包后的 JS，会刷出上千条无意义告警）
+    "playwright-report/**",
+    "test-results/**",
   ]),
 ]);
 

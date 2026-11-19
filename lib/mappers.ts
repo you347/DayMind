@@ -74,6 +74,7 @@ export function toServerState(
   tasks: DbTask[],
   messages: DbChatMessage[],
   preference: DbPreference,
+  account: { id: string; username: string; email: string; emailVerified: boolean },
 ): AppSnapshot {
   return {
     tasks: tasks.map(toTaskData),
@@ -87,5 +88,6 @@ export function toServerState(
     },
     energy: preference.energy,
     mood: preference.mood as Mood,
+    account,
   };
 }

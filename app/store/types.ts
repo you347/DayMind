@@ -1,0 +1,91 @@
+// app/store/types.ts
+import type {
+  Account,
+  ChatMessage,
+  FocusSession,
+  Mood,
+  Preferences,
+  TaskData,
+  TaskDraft,
+  ViewType,
+} from '../types';
+
+/** 任务编辑弹窗的开关状态与预填信息 */
+export interface TaskEditorState {
+  open: boolean;
+  taskId: string | null;
+  defaultDate: string | null;
+}
+
+/** 纯 UI 状态：视图、选中任务、发送中、加载态 */
+export interface UiSlice {
+  ready: boolean;
+  loadError: string | null;
+  activeView: ViewType;
+  selectedTaskId: string | null;
+  sending: boolean;
+  setActiveView: (view: ViewType) => void;
+  selectTask: (id: string | null) => void;
+  setSending: (sending: boolean) => void;
+}
+
+/** 登录态与整份快照的加载/登出 */
+export interface AuthSlice {
+  account: Account | null;
+  bootstrap: () => Promise<void>;
+  logout: () => Promise<void>;
+  setAccount: (account: Account | null) => void;
+}
+
+/** 任务列表与乐观更新、子任务、计划应用 */
+export interface TaskSlice {
+  tasks: TaskData[];
+  toggleTask: (id: string) => Promise<void>;
+  addTask: (draft: TaskDraft) => Promise<void>;
+  updateTask: (id: string, patch: Partial<TaskDraft>) => Promise<void>;
+  deleteTask: (id: string) => Promise<void>;
+  addSubtask: (taskId: string, title: string) => Promise<void>;
+  toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
+  deleteSubtask: (taskId: string, subtaskId: string) => Promise<void>;
+  applyPlan: (tasks: TaskData[]) => void;
+}
+
+/** AI 对话历史 */
+export interface ChatSlice {
+  chatHistory: ChatMessage[];
+  addMessage: (message: ChatMessage) => void;
+  replaceLastMessage: (content: string, showTasks?: boolean) => void;
+}
+
+/** 偏好、能量、心情（写入服务端做防抖） */
+export interface PreferenceSlice {
+  preferences: Preferences;
+  energy: number;
+  mood: Mood;
+  updatePreferences: (patch: Partial<Preferences>) => void;
+  setEnergy: (energy: number) => void;
+  applyMeta: (meta: { mood: Mood; energy: number }) => void;
+}
+
+/** 番茄专注（仅内存态） */
+export interface FocusSlice {
+  focus: FocusSession | null;
+  startFocus: (task: { id: string; title: string }, minutes?: number) => void;
+  stopFocus: () => void;
+}
+
+/** 任务编辑弹窗 */
+export interface EditorSlice {
+  editor: TaskEditorState;
+  openTaskEditor: (options?: { taskId?: string; defaultDate?: string }) => void;
+  closeTaskEditor: () => void;
+}
+
+/** 全局 store 的组合类型；每个 slice 的 StateCreator 都以此为根泛型 */
+export type AppState = UiSlice &
+  AuthSlice &
+  TaskSlice &
+  ChatSlice &
+  PreferenceSlice &
+  FocusSlice &
+  EditorSlice;

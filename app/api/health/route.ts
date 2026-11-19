@@ -1,12 +1,17 @@
 import { NextResponse } from 'next/server';
+import packageJson from '../../../package.json';
 import { prisma } from '@/lib/db';
 import { getAiEnv } from '@/lib/env';
-import { fail, logApi, ok } from '@/lib/http';
+import { AppError, toErrorResponse } from '@/lib/errors';
+import { logApi, ok, withRequestId } from '@/lib/http';
+import { isMailConfigured } from '@/lib/mail/config';
+import { createRequestLogger } from '@/lib/observability';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: Request): Promise<NextResponse> {
+  const logger = createRequestLogger('api/health', request);
   const startedAt = Date.now();
 
   try {
@@ -21,18 +26,31 @@ export async function GET(): Promise<NextResponse> {
       aiConfigured = false;
     }
 
-    return ok({
-      status: 'ok',
-      db: 'up',
-      aiConfigured,
-      aiModel,
-      latencyMs: Date.now() - startedAt,
-      timestamp: new Date().toISOString(),
-    });
+    const response = withRequestId(
+      ok({
+        status: 'ok',
+        db: 'up',
+        aiConfigured,
+        aiModel,
+        mailConfigured: isMailConfigured(),
+        latencyMs: Date.now() - startedAt,
+        uptimeSec: Math.round(process.uptime()),
+        version: packageJson.version,
+        timestamp: new Date().toISOString(),
+      }),
+      logger.requestId,
+    );
+    logger.finish(200, { db: 'up', aiConfigured, mailConfigured: isMailConfigured() });
+    return response;
   } catch (error) {
     logApi('api/health', 'error', 'health_check_failed', {
       reason: error instanceof Error ? error.message : 'unknown',
     });
-    return fail(503, 'DB_UNAVAILABLE', '数据库连接异常');
+    const response = withRequestId(
+      toErrorResponse(new AppError('DB_UNAVAILABLE'), 'api/health'),
+      logger.requestId,
+    );
+    logger.finish(503, { db: 'down' });
+    return response;
   }
 }

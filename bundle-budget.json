@@ -1,0 +1,9 @@
+{
+  "gzipKB": 227.2,
+  "rawKB": 751.3,
+  "firstLoad": {
+    "login": 150.4,
+    "home": 164.7
+  },
+  "updatedAt": "2026-11-17T12:34:21.163Z"
+}

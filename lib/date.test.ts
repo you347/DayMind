@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { dateKeyFromOffset, dateKeyOf, recentDateKeys, todayKey, toDateKey } from './date';
+import { dateKeyFromOffset, dateKeyOf, recentDateKeys, todayKey, toDateKey, toTimeKey } from './date';
 
 describe('toDateKey', () => {
   it('使用本地时区输出 YYYY-MM-DD', () => {
     expect(toDateKey(new Date(2026, 9, 24))).toBe('2026-10-24');
     expect(toDateKey(new Date(2026, 0, 5))).toBe('2026-01-05');
+  });
+});
+
+describe('toTimeKey', () => {
+  it('使用本地时区输出 HH:mm', () => {
+    expect(toTimeKey(new Date(2026, 10, 16, 21, 32))).toBe('21:32');
+    expect(toTimeKey(new Date(2026, 10, 16, 8, 5))).toBe('08:05');
   });
 });
 

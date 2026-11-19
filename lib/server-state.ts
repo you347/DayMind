@@ -1,14 +1,16 @@
 import { prisma, TASK_WITH_SUBTASKS_INCLUDE } from './db';
 import { todayKey } from './date';
+import { ensureSeededOnce } from './seed';
+import type { AuthUser } from './auth/session';
 import { AppSnapshot } from '@/app/types';
 import { toServerState } from './mappers';
 
 /** 首次启动时的示例任务，避免新用户面对空白页面 */
-function seedTaskData() {
+function seedTaskData(userId: string) {
   const date = todayKey();
   return [
     {
-      id: 'seed-1',
+      userId,
       date,
       time: '10:00',
       title: '深度专注（低能耗）',
@@ -22,7 +24,7 @@ function seedTaskData() {
       source: 'seed',
     },
     {
-      id: 'seed-2',
+      userId,
       date,
       time: '11:30',
       title: '正念休息',
@@ -36,7 +38,7 @@ function seedTaskData() {
       source: 'seed',
     },
     {
-      id: 'seed-3',
+      userId,
       date,
       time: '12:30',
       title: '慢节奏午餐',
@@ -52,43 +54,59 @@ function seedTaskData() {
   ];
 }
 
-export async function ensurePreference() {
+export async function ensurePreference(userId: string) {
   return prisma.preference.upsert({
-    where: { id: 'default' },
+    where: { userId },
     update: {},
-    create: { id: 'default' },
+    create: { userId },
   });
 }
 
-/** 播种只做一次：此前每次读取状态都执行一次 COUNT */
-let seedPromise: Promise<void> | null = null;
+/** 每个用户只播种一次；失败不缓存，下次请求可以重试 */
+const seedPromises = new Map<string, Promise<void>>();
 
-async function ensureSeedTasks(): Promise<void> {
-  if (!seedPromise) {
-    seedPromise = (async () => {
-      const count = await prisma.task.count();
-      if (count === 0) await prisma.task.createMany({ data: seedTaskData() });
-    })().catch((error: unknown) => {
-      // 失败不缓存，下次请求可以重试
-      seedPromise = null;
-      throw error;
-    });
-  }
-  return seedPromise;
+function ensureSeedTasks(userId: string): Promise<void> {
+  const cached = seedPromises.get(userId);
+  if (cached) return cached;
+
+  const pending = ensureSeededOnce(
+    `seed:tasks:${userId}`,
+    async () => (await prisma.task.count({ where: { userId } })) === 0,
+    async () => {
+      await prisma.task.createMany({ data: seedTaskData(userId) });
+    },
+  ).catch((error: unknown) => {
+    seedPromises.delete(userId);
+    throw error;
+  });
+
+  seedPromises.set(userId, pending);
+  return pending;
 }
 
-/** 一次性加载前端所需的全部状态 */
-export async function loadServerState(): Promise<AppSnapshot> {
-  await ensureSeedTasks();
+/** 一次性加载当前用户所需的全部状态 */
+export async function loadServerState(user: AuthUser): Promise<AppSnapshot> {
+  await ensureSeedTasks(user.id);
+
   const [tasks, recentMessages, preference] = await Promise.all([
-    prisma.task.findMany({ include: TASK_WITH_SUBTASKS_INCLUDE, orderBy: [{ date: 'asc' }, { time: 'asc' }] }),
+    prisma.task.findMany({
+      where: { userId: user.id },
+      include: TASK_WITH_SUBTASKS_INCLUDE,
+      orderBy: [{ date: 'asc' }, { time: 'asc' }],
+    }),
     // 先按时间倒序取最近 100 条，再反转回正序，避免消息超过 100 条后看不到最新对话
     prisma.chatMessage.findMany({
+      where: { userId: user.id },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 100,
     }),
-    ensurePreference(),
+    ensurePreference(user.id),
   ]);
 
-  return toServerState(tasks, recentMessages.reverse(), preference);
+  return toServerState(tasks, recentMessages.reverse(), preference, {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    emailVerified: user.emailVerified,
+  });
 }

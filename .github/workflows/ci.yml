@@ -22,5 +22,39 @@ jobs:
       - run: npm ci
       - run: npx prisma migrate deploy
       - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run check:errors
       - run: npm test
       - run: npm run build
+      - run: npm run check:bundle
+
+  e2e:
+    # 单测/构建通过后再跑浏览器链路，避免白烧 runner 时间
+    needs: ci
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: file:./dev.db
+      AI_API_URL: http://127.0.0.1:11434/v1/chat/completions
+      AI_API_KEY: ''
+      AI_MODEL: qwen2.5:7b
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      # CI 里没有本机 Edge，装 Playwright 自带的 chromium，并用 PW_CHANNEL 覆盖默认 channel
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+        env:
+          PW_CHANNEL: chromium
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7

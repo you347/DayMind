@@ -1,6 +1,7 @@
+import { requireUser } from '@/lib/auth';
 import { focusSessionSchema } from '@/lib/schemas';
 import { prisma } from '@/lib/db';
-import { fail, logApi, ok, readJsonBody } from '@/lib/http';
+import { fail, guardWrite, logApi, ok, readJsonBody } from '@/lib/http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,6 +11,12 @@ const MAX_BODY_BYTES = 4 * 1024;
 
 /** 记录一条完成的专注会话（完成或中途停止） */
 export async function POST(request: Request) {
+  const blocked = guardWrite(request);
+  if (blocked) return blocked;
+
+  const auth = await requireUser();
+  if (!auth.user) return auth.response;
+
   const body = await readJsonBody(request, MAX_BODY_BYTES);
   if (!body.valid) return body.response;
 
@@ -26,7 +33,7 @@ export async function POST(request: Request) {
   const { taskId, startedAt, durationMs, completed } = parsed.data;
   try {
     const session = await prisma.focusSession.create({
-      data: { taskId, startedAt: new Date(startedAt), durationMs, completed },
+      data: { userId: auth.user.id, taskId, startedAt: new Date(startedAt), durationMs, completed },
     });
     return ok({
       id: session.id,
@@ -37,6 +44,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     logApi('api/focus', 'error', 'create_failed', {
+      userId: auth.user.id,
       reason: error instanceof Error ? error.message : 'unknown',
     });
     return fail(500, 'DATABASE_ERROR', '专注记录保存失败');
@@ -45,13 +53,16 @@ export async function POST(request: Request) {
 
 /** 读取最近 N 天（默认 28）的专注会话记录 */
 export async function GET(request: Request) {
+  const auth = await requireUser();
+  if (!auth.user) return auth.response;
+
   const daysParam = Number(new URL(request.url).searchParams.get('days') ?? 28);
   const days = Math.min(Math.max(Number.isFinite(daysParam) ? daysParam : 28, 1), 365);
   const since = new Date(Date.now() - days * 86_400_000);
 
   try {
     const sessions = await prisma.focusSession.findMany({
-      where: { startedAt: { gte: since } },
+      where: { userId: auth.user.id, startedAt: { gte: since } },
       orderBy: { startedAt: 'asc' },
     });
     return ok(
@@ -65,6 +76,7 @@ export async function GET(request: Request) {
     );
   } catch (error) {
     logApi('api/focus', 'error', 'query_failed', {
+      userId: auth.user.id,
       reason: error instanceof Error ? error.message : 'unknown',
     });
     return fail(500, 'DATABASE_ERROR', '专注记录读取失败');

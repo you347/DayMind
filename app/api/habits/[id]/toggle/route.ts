@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
-import { fail, logApi, ok, readJsonBody } from '@/lib/http';
+import { toErrorResponse } from '@/lib/errors';
+import { fail, guardWrite, logApi, ok, readJsonBody } from '@/lib/http';
 import { habitToggleSchema } from '@/lib/schemas';
 
 export const runtime = 'nodejs';
@@ -13,6 +15,12 @@ type RouteContext = { params: Promise<{ id: string }> };
  * 不传 checked 时保留旧的切换语义，兼容已有调用方。
  */
 export async function POST(request: Request, context: RouteContext): Promise<NextResponse> {
+  const blocked = guardWrite(request);
+  if (blocked) return blocked;
+
+  const auth = await requireUser();
+  if (!auth.user) return auth.response;
+
   const { id } = await context.params;
   const body = await readJsonBody(request);
   if (!body.valid) return body.response;
@@ -25,7 +33,10 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
 
   const { date, checked } = parsed.data;
   try {
-    const habit = await prisma.habit.findUnique({ where: { id }, select: { id: true } });
+    const habit = await prisma.habit.findFirst({
+      where: { id, userId: auth.user.id },
+      select: { id: true },
+    });
     if (!habit) {
       return fail(404, 'HABIT_NOT_FOUND', '习惯不存在或已被删除');
     }
@@ -55,7 +66,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     return ok({ checked: false });
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') {
-      return fail(404, 'HABIT_NOT_FOUND', '习惯不存在或已被删除');
+      return toErrorResponse(error, 'api/habits', 'HABIT_NOT_FOUND');
     }
     logApi('api/habits', 'error', 'toggle_failed', {
       id,
