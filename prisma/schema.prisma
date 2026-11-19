@@ -1,4 +1,4 @@
-// Prisma schema：单用户本地优先，SQLite 作为默认数据源
+// Prisma schema：本地优先，SQLite 作为默认数据源；账号体系按 userId 隔离数据
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,8 +8,58 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// 账号：邮箱 + 密码（scrypt 哈希），数据通过 userId 归属到用户
+model User {
+  id            String    @id @default(cuid())
+  username      String    @unique // 登录账号，统一小写存储
+  email         String    @unique // 统一小写存储
+  passwordHash  String // scrypt$N$r$p$salt$hash，!unusable 表示不可登录
+  displayName   String    @default("DayMind 用户")
+  emailVerified Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  sessions      Session[]
+  tasks         Task[]
+  habits        Habit[]
+  chatMessages  ChatMessage[]
+  preference    Preference?
+  focusSessions FocusSession[]
+  moodLogs      MoodLog[]
+  apiKeys       ApiKey[]
+}
+
+// 外部智能体接入凭证：只存令牌 SHA-256 摘要，明文仅在创建时返回一次
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String // 用户可读的用途名，如「我的另一个 agent」
+  tokenHash  String    @unique
+  prefix     String // 前 8 位，列表页展示用，避免暴露完整 key
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// 会话：只存令牌的 SHA-256 摘要，cookie 里放原始随机令牌
+model Session {
+  tokenHash String   @id
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  userAgent String?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
 model Task {
   id               String   @id @default(cuid())
+  userId           String
   date             String // 本地日期 YYYY-MM-DD
   time             String
   title            String
@@ -26,9 +76,10 @@ model Task {
   repeatRule       String   @default("none") // none | daily | weekdays | weekly，新建时展开为具体日期
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   subtasks         Subtask[]
 
-  @@index([date])
+  @@index([userId, date])
 }
 
 // 任务子项（检查清单），随任务一起展示与勾选
@@ -47,13 +98,15 @@ model Subtask {
 // 每日习惯（如喝水、阅读），打卡记录在 HabitCheck
 model Habit {
   id        String       @id @default(cuid())
+  userId    String
   name      String
   icon      String       @default("Droplets") // lucide 图标名，由客户端映射
   color     String       @default("blue")
   createdAt DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   checks    HabitCheck[]
 
-  @@index([createdAt])
+  @@index([userId, createdAt])
 }
 
 // 每天一次打卡（habitId + date 唯一），date 为本地日期 YYYY-MM-DD
@@ -69,46 +122,77 @@ model HabitCheck {
 
 model ChatMessage {
   id        String   @id @default(cuid())
+  userId    String
   role      String // user | ai
   content   String
   showTasks Boolean  @default(false)
   createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([createdAt])
+  @@index([userId, createdAt])
 }
 
 model Preference {
-  id          String   @id @default("default")
-  displayName String   @default("DayMind 用户")
-  tone        Int      @default(35)
-  detailed    Boolean  @default(false)
-  energy      Int      @default(75)
-  mood        String   @default("peaceful")
+  // 偏好与用户是一对一，直接把 userId 当主键，避免再维护一个无意义的 id
+  userId        String   @id
+  displayName   String   @default("DayMind 用户")
+  tone          Int      @default(35)
+  detailed      Boolean  @default(false)
+  energy        Int      @default(75)
+  mood          String   @default("peaceful")
   /** 任务到点时是否播放提示音 */
-  reminderSound Boolean @default(true)
+  reminderSound Boolean  @default(true)
   /** 天气城市（空字符串 = 使用服务端 WEATHER_CITY，未配置则默认北京） */
-  city        String   @default("")
-  updatedAt   DateTime @updatedAt
+  city          String   @default("")
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // 番茄专注会话记录（完成或中途停止都记录，用于真实专注统计）
 model FocusSession {
   id         String   @id @default(cuid())
+  userId     String
   taskId     String
   startedAt  DateTime // 会话开始时间
   durationMs Int // 实际专注时长（毫秒）
   completed  Boolean  @default(true) // 是否自然完成（false = 中途停止）
   createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([startedAt])
+  @@index([userId, startedAt])
 }
 
 // 心情与能量历史（每次 AI 对话产出 meta 时追加，用于数据洞察趋势）
 model MoodLog {
   id        String   @id @default(cuid())
+  userId    String
   mood      String
   energy    Int
   createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
+// 邮箱验证码：验证邮箱与找回密码共用，只存 HMAC 摘要，10 分钟有效、最多尝试 5 次
+model EmailToken {
+  id         String    @id @default(cuid())
+  email      String
+  purpose    String // verify | reset
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([email, purpose])
+  @@index([expiresAt])
+}
+
+// 应用级键值元数据：记录「示例数据已播种」这类一次性事件。
+// 用显式标记而不是 COUNT(*) = 0 判断，避免用户清空数据后重启又被塞回示例任务。
+model AppMeta {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }

@@ -115,8 +115,22 @@ export interface ChatMessage {
 export interface ChatReply {
   reply: string;
   plan: TaskData[] | null;
+  /** 本次由 AI 新建的习惯（已落库，同名已存在的会去重跳过） */
+  habitsCreated: { id: string; name: string; icon: string; color: string }[];
+  /** AI 操作指令执行结果；ok + failed > 0 表示动过数据，前端需要刷新 */
+  opsApplied: { ok: number; failed: number };
   meta: { mood: Mood; energy: number } | null;
   planApplied: boolean;
+}
+
+/** 当前登录账号的公开信息（不含任何凭据） */
+export interface Account {
+  id: string;
+  /** 登录账号（小写） */
+  username: string;
+  email: string;
+  /** 邮箱是否已通过验证码验证 */
+  emailVerified: boolean;
 }
 
 /** GET /api/state 返回的完整快照 */
@@ -126,6 +140,7 @@ export interface AppSnapshot {
   preferences: Preferences;
   energy: number;
   mood: Mood;
+  account: Account;
 }
 
 /** 进行中的番茄专注（仅存在于当前会话，不持久化） */
