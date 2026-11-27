@@ -1,0 +1,14 @@
+{
+  "name": "daymind-island-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DayMind 灵动岛桌面悬浮窗（Electron）",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}

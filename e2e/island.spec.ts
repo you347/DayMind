@@ -38,6 +38,34 @@ test.describe('灵动岛', () => {
       .poll(async () => Math.round((await island.boundingBox())?.height ?? 0))
       .toBe(400);
 
+    // 面板是主动点开的：鼠标移到岛外不应自动收起（输入任务时不会闪回）
+    await page.mouse.move(1180, 680);
+    await page.waitForTimeout(600);
+    await expect(page.getByText('今日任务')).toBeVisible();
+    await expect
+      .poll(async () => Math.round((await island.boundingBox())?.height ?? 0))
+      .toBe(400);
+
+    // 点击外部才收起；再次点击岛直接回到面板（记住上次层级）
+    await page.mouse.click(1180, 680);
+    await expect(page.getByText('今日任务')).toHaveCount(0);
+    await island.click();
+    await expect(page.getByText('今日任务')).toBeVisible();
+
+    // 面板是主动点开的：鼠标移到岛外不应自动收起（输入任务时不会闪回）
+    await page.mouse.move(1180, 680);
+    await page.waitForTimeout(600);
+    await expect(page.getByText('今日任务')).toBeVisible();
+    await expect
+      .poll(async () => Math.round((await island.boundingBox())?.height ?? 0))
+      .toBe(400);
+
+    // 点击外部才收起；再次点击岛直接回到面板（记住上次层级）
+    await page.mouse.click(1180, 680);
+    await expect(page.getByText('今日任务')).toHaveCount(0);
+    await island.click();
+    await expect(page.getByText('今日任务')).toBeVisible();
+
     // Esc 逐级回退：面板 → 展开 → hover → idle
     await page.keyboard.press('Escape');
     await expect(page.getByText('今日任务')).toHaveCount(0);

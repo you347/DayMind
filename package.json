@@ -21,7 +21,10 @@
     "e2e": "npm run build && playwright test",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "dev:session": "node scripts/dev-session.mjs",
+    "desktop": "npm --prefix desktop start",
+    "desktop:smoke": "npm --prefix desktop run smoke"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

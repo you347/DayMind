@@ -95,6 +95,8 @@ export default function DynamicIsland() {
   const enterTimer = useRef<number | null>(null);
   const leaveTimer = useRef<number | null>(null);
   const dragRef = useRef<{ startX: number; baseOffset: number; moved: boolean } | null>(null);
+  /** 记住上次打开到的层级：收起后再点，直接回到面板而不是重新从展开开始 */
+  const lastOpenRef = useRef<IslandState>('expanded');
 
   const meta = ISLAND_STATES[state];
 
@@ -111,6 +113,7 @@ export default function DynamicIsland() {
   // 锁定时窗口尺寸保持不变，仅切换图标状态
   const go = useCallback(
     (next: IslandState) => {
+      if (next === 'expanded' || next === 'panel') lastOpenRef.current = next;
       setState((current) => {
         if (locked && next !== current) return current;
         return next;
@@ -135,9 +138,13 @@ export default function DynamicIsland() {
       window.clearTimeout(enterTimer.current);
       enterTimer.current = null;
     }
-    const delay = ISLAND_STATES[state].leaveDelay;
-    if (delay <= 0) return;
-    leaveTimer.current = window.setTimeout(() => go('idle'), delay);
+    // 只有 hover 随鼠标离开回落；expanded/panel 是用户主动点开的，
+    // 必须由 Esc / 点击外部 / 「收起」结束——否则输入时鼠标一动就闪回收起态。
+    if (state !== 'hover') return;
+    leaveTimer.current = window.setTimeout(
+      () => go('idle'),
+      ISLAND_STATES.hover.leaveDelay,
+    );
   };
 
   // Esc 逐级回退；点击岛外收起
@@ -234,7 +241,7 @@ export default function DynamicIsland() {
         window.clearTimeout(leaveTimer.current);
         leaveTimer.current = null;
       }
-      if (state === 'idle' || state === 'hover') go('expanded');
+      if (state === 'idle' || state === 'hover') go(lastOpenRef.current);
       return;
     }
 
@@ -374,7 +381,7 @@ export default function DynamicIsland() {
           onKeyDown={(event) => {
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
-              if (state === 'idle' || state === 'hover') go('expanded');
+              if (state === 'idle' || state === 'hover') go(lastOpenRef.current);
             }
           }}
           style={{
