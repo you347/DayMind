@@ -52,6 +52,11 @@ export const ERROR_CODES = {
   TASK_UPDATE_FAILED: { status: 500, message: '更新任务失败，请稍后重试' },
   TASK_DELETE_FAILED: { status: 500, message: '删除任务失败，请稍后重试' },
 
+  // UNDO（AI 删除撤销）
+  UNDO_NOT_FOUND: { status: 404, message: '撤销记录不存在或已被使用' },
+  UNDO_EXPIRED: { status: 410, message: '撤销窗口已过期，任务无法恢复' },
+  UNDO_FAILED: { status: 500, message: '恢复任务失败，请稍后重试' },
+
   // SUBTASK
   INVALID_SUBTASK: { status: 400, message: '子任务参数不合法' },
   SUBTASK_NOT_FOUND: { status: 404, message: '子任务不存在或已被删除' },

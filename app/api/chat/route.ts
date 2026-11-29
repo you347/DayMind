@@ -545,7 +545,7 @@ async function buildChatResult(
     await safePersist(context.log, 'persist_reply_failed', () =>
       persistAssistantMessage(context.userId, FALLBACK_INVALID_REPLY, false),
     );
-    return { reply: FALLBACK_INVALID_REPLY, plan: null, habitsCreated: [], opsApplied: { ok: 0, failed: 0 }, meta: null, planApplied: false };
+    return { reply: FALLBACK_INVALID_REPLY, plan: null, habitsCreated: [], opsApplied: { ok: 0, failed: 0 }, deletedTasks: [], meta: null, planApplied: false };
   }
 
   const validated = aiOutputSchema.safeParse(json);
@@ -560,7 +560,7 @@ async function buildChatResult(
     await safePersist(context.log, 'persist_reply_failed', () =>
       persistAssistantMessage(context.userId, FALLBACK_INVALID_REPLY, false),
     );
-    return { reply: FALLBACK_INVALID_REPLY, plan: null, habitsCreated: [], opsApplied: { ok: 0, failed: 0 }, meta: null, planApplied: false };
+    return { reply: FALLBACK_INVALID_REPLY, plan: null, habitsCreated: [], opsApplied: { ok: 0, failed: 0 }, deletedTasks: [], meta: null, planApplied: false };
   }
 
   const output = validated.data;
@@ -723,6 +723,7 @@ async function buildChatResult(
     plan,
     habitsCreated,
     opsApplied: { ok: opsResult.ok, failed: opsResult.failed },
+    deletedTasks: opsResult.deletedTasks ?? [],
     meta: output.meta ?? null,
     planApplied: Boolean(plan),
   };

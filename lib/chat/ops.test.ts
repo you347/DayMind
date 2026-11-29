@@ -3,13 +3,24 @@ import type { AiOp } from '../schemas';
 import type { ContextTaskRef } from './context';
 
 const db = vi.hoisted(() => ({
-  task: { updateMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
+  task: {
+    findFirst: vi.fn(),
+    updateMany: vi.fn(),
+    delete: vi.fn(),
+    deleteMany: vi.fn(),
+    createMany: vi.fn(),
+  },
+  taskDeletion: { create: vi.fn(), deleteMany: vi.fn() },
   habit: { findMany: vi.fn() },
   habitCheck: { findUnique: vi.fn(), create: vi.fn(), delete: vi.fn() },
   preference: { upsert: vi.fn() },
+  $transaction: vi.fn(),
 }));
 
-vi.mock('../db', () => ({ prisma: db }));
+vi.mock('../db', () => ({
+  prisma: db,
+  TASK_WITH_SUBTASKS_INCLUDE: { subtasks: true },
+}));
 
 import { applyOps, inferPreferenceOps } from './ops';
 
@@ -31,12 +42,17 @@ function run(ops: AiOp[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  db.task.findFirst.mockResolvedValue(null);
   db.task.updateMany.mockResolvedValue({ count: 1 });
+  db.task.delete.mockResolvedValue({});
   db.task.deleteMany.mockResolvedValue({ count: 1 });
   db.task.createMany.mockResolvedValue({ count: 1 });
+  db.taskDeletion.create.mockResolvedValue({ id: 'undo1' });
+  db.taskDeletion.deleteMany.mockResolvedValue({ count: 0 });
   db.habit.findMany.mockResolvedValue([]);
   db.habitCheck.findUnique.mockResolvedValue(null);
   db.preference.upsert.mockResolvedValue({});
+  db.$transaction.mockImplementation(async (operations: unknown[]) => Promise.all(operations));
 });
 
 describe('applyOps 任务操作', () => {
@@ -94,11 +110,62 @@ describe('applyOps 任务操作', () => {
     });
   });
 
-  it('删除任务按归属删除', async () => {
+  it('删除任务前写入撤销快照，并返回 token', async () => {
+    db.task.findFirst.mockResolvedValue({
+      id: 't1',
+      userId: 'u1',
+      date: TODAY,
+      time: '09:00',
+      title: '写周报',
+      desc: '',
+      color: 'blue',
+      icon: 'FileText',
+      duration: null,
+      location: null,
+      completed: false,
+      priority: 'medium',
+      estimatedMinutes: null,
+      reminderAt: null,
+      source: 'user',
+      repeatRule: 'none',
+      createdAt: new Date('2026-11-29T01:00:00.000Z'),
+      updatedAt: new Date('2026-11-29T01:00:00.000Z'),
+      subtasks: [{ id: 's1', title: '列提纲', completed: true, position: 0 }],
+    });
+
     const result = await run([{ type: 'delete_task', target: '1' }]);
 
-    expect(db.task.deleteMany).toHaveBeenCalledWith({ where: { id: 't1', userId: 'u1' } });
-    expect(result).toEqual({ ok: 1, failed: 0, notes: ['删除任务「写周报」'] });
+    expect(db.task.findFirst).toHaveBeenCalledWith({
+      where: { id: 't1', userId: 'u1' },
+      include: expect.anything(),
+    });
+    const createArg = db.taskDeletion.create.mock.calls[0][0] as {
+      data: { snapshot: string; taskId: string; title: string };
+    };
+    expect(createArg.data).toMatchObject({ taskId: 't1', title: '写周报' });
+    const snapshot = JSON.parse(createArg.data.snapshot) as {
+      subtasks: { id: string }[];
+      createdAt: string;
+    };
+    expect(snapshot.subtasks).toEqual([
+      { id: 's1', title: '列提纲', completed: true, position: 0 },
+    ]);
+    expect(snapshot.createdAt).toBe('2026-11-29T01:00:00.000Z');
+    expect(db.task.delete).toHaveBeenCalledWith({ where: { id: 't1', userId: 'u1' } });
+    expect(result).toEqual({
+      ok: 1,
+      failed: 0,
+      notes: ['删除任务「写周报」'],
+      deletedTasks: [{ token: 'undo1', title: '写周报' }],
+    });
+  });
+
+  it('任务不存在时不写快照也不删除', async () => {
+    const result = await run([{ type: 'delete_task', target: '1' }]);
+
+    expect(db.taskDeletion.create).not.toHaveBeenCalled();
+    expect(db.task.delete).not.toHaveBeenCalled();
+    expect(result).toEqual({ ok: 0, failed: 1, notes: ['找不到任务「写周报」（未执行）'] });
   });
 });
 

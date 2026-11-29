@@ -33,7 +33,7 @@
 
 所有 `POST` / `PATCH` / `DELETE` 必须先调用 `guardWrite(request)`，跨站返回 `403 CROSS_SITE_BLOCKED` 或 `ORIGIN_*`。
 
-## 2. 错误码注册表（56 个）
+## 2. 错误码注册表（59 个）
 
 > 命名规则：`<DOMAIN>_<REASON>`；新增码必须先在此登记，再在 `lib/errors.ts` 的 `ERROR_CODES` 中落地。
 
@@ -88,6 +88,14 @@
 | `TASK_CREATE_FAILED` | 500 | 任务创建失败 |
 | `TASK_UPDATE_FAILED` | 500 | 任务更新失败 |
 | `TASK_DELETE_FAILED` | 500 | 任务删除失败 |
+
+### UNDO（AI 删除撤销）
+
+| code | HTTP | 语义 |
+| --- | --- | --- |
+| `UNDO_NOT_FOUND` | 404 | 撤销记录不存在或已被使用 |
+| `UNDO_EXPIRED` | 410 | 撤销窗口已过期 |
+| `UNDO_FAILED` | 500 | 恢复任务失败 |
 
 ### SUBTASK
 

@@ -4,7 +4,7 @@
 
 - 本文记录 DayMind 截至 **2026-11-29** 的已完成阶段、当前基线与后续方向。
 - 依据：当前工作区代码、`prisma/migrations`、`package.json`、`next.config.ts`、CI 配置与 `git log`。
-- 仓库已有 26 个提交（截至 2026-11-29），覆盖脚手架、账号体系、智能体接入、灵动岛与桌面壳；阶段划分仍以迁移目录和代码现状为准。
+- 仓库已有 27 个提交（截至 2026-11-29），覆盖脚手架、账号体系、智能体接入、灵动岛与桌面壳；阶段划分仍以迁移目录和代码现状为准。
 - 本文只做规划，不代表已排期；未完成项需要在动手前单独确认范围与验收标准。
 
 ## 阶段总览
@@ -21,7 +21,7 @@
 | P4-A | 重复任务与提醒增强 | 已完成 | 迁移 `20261116183000_add_repeat_rule_and_reminder_sound` |
 | P4-B | 天气感知与规划增强 | 已完成 | `lib/weather.ts`、`/api/weather`、迁移 `20261116190000_add_preference_city` |
 | P4-C | 账号体系与多用户数据隔离 | 已完成 | `lib/auth/*`、`app/login`、迁移 `20261117193000_add_auth` |
-| P4-D | 智能体上下文、ops 操作与 API Key 接入 | 已完成 | `lib/chat/*`、`app/api/keys/*`、迁移 `20261119140336_add_api_keys` |
+| P4-D | 智能体上下文、ops 操作、删除撤销与 API Key 接入 | 已完成 | `lib/chat/*`、`app/api/keys/*`、迁移 `20261119140336_add_api_keys` / `20261129130444_add_task_deletion` |
 | P4-E | 灵动岛（Web）与 Electron 桌面壳 | 已完成 | `DynamicIsland.tsx`、`app/island/*`、`desktop/*` |
 | P5 | 可靠性、部署与体验增强 | 进行中（P5-A 部分完成） | 见「后续方向」 |
 
@@ -164,10 +164,11 @@
 - 上下文注入：`lib/chat/context.ts` 取今天/明天/后天（含 `planDate`）的任务与今日习惯打卡状态，按日期分组并分配一次性短 ID。
 - ops 白名单：`lib/chat/ops.ts` 执行 7 类指令（完成/重新打开/改期/删除任务、打卡、建重复任务、改偏好），每条强制 `userId` 归属校验，单条失败不影响其它指令；模型漏输出偏好指令时由 `inferPreferenceOps` 确定性兜底。
 - 计划落库：`lib/chat/plan.ts` 只删除目标日期的普通任务，保留重复任务条目，删除与创建在同一事务内完成。
+- 删除撤销：`TaskDeletion` 在删除前保存任务与子任务快照，`/api/tasks/restore` 在 10 分钟窗口内按 token 恢复；聊天界面显示「撤销」提示条，过期记录按窗口清理。
 - 每周洞察：`lib/chat/weekly.ts` 汇总近 7 天任务完成率、专注时长、心情曲线与习惯打卡率；统计窗口以请求携带的本地日期为锚点。
 - API Key：`ApiKey` 模型与迁移 `20261119140336_add_api_keys`；`lib/auth/api-keys.ts` 只存 SHA-256 摘要，明文仅创建时返回，支持吊销与最近使用时间；`requireUser` 先 cookie 后 Bearer。
 - 管理接口：`GET/POST /api/keys`、`DELETE /api/keys/[id]`（软吊销、最多 5 把）；设置页「智能体接入」区块；文档 `docs/AGENT_API.md`。
-- 测试：`lib/chat/` 4 个测试文件覆盖上下文、ops、计划事务与周统计；`e2e/api-keys.spec.ts` 验证建 Key → 调用 → 吊销全链路。
+- 测试：`lib/chat/` 5 个测试文件覆盖上下文、ops、计划事务、周统计与删除撤销；`e2e/api-keys.spec.ts` 验证建 Key → 调用 → 吊销全链路。
 
 ### P4-E · 灵动岛与桌面壳
 
@@ -184,8 +185,8 @@
 
 **数据与接口**
 
-- 13 个 Prisma 模型、12 个迁移（含 `User`（username/email 双唯一） / `Session` / `EmailToken` / `ApiKey` 与全表 `userId`）。
-- 29 个 Route Handler 文件，覆盖 auth（register/login/logout/me/password/forgot/reset/verify）、state、chat、tasks、subtasks、habits、focus、mood、weather、preferences、keys、export、health。
+- 14 个 Prisma 模型、13 个迁移（含 `User`（username/email 双唯一） / `Session` / `EmailToken` / `ApiKey` / `TaskDeletion` 与全表 `userId`）。
+- 30 个 Route Handler 文件，覆盖 auth（register/login/logout/me/password/forgot/reset/verify）、state、chat、tasks（含 restore）、subtasks、habits、focus、mood、weather、preferences、keys、export、health。
 - SQLite 单库，邮箱 + 密码账号，数据按 `userId` 隔离；同一实例可注册多个独立个人账号。
 - 会话：HttpOnly cookie + 数据库令牌摘要，30 天滑动过期，改密码踢掉其它设备。
 
@@ -201,9 +202,9 @@
 
 **质量**
 
-- 24 个测试文件、191 个用例：20 个文件是 node 环境的纯函数/schema/服务端逻辑测试，4 个文件是 jsdom 组件测试（TaskEditor / AuthForm / AccountSection / ReminderWatcher，含 4 条 a11y 回归）；其中灵动岛纯逻辑 11 个用例。
+- 25 个测试文件、197 个用例：21 个文件是 node 环境的纯函数/schema/服务端逻辑测试，4 个文件是 jsdom 组件测试（TaskEditor / AuthForm / AccountSection / ReminderWatcher，含 4 条 a11y 回归）；其中灵动岛纯逻辑 11 个用例。
 - 12 条 Playwright E2E：四字段注册进首页、账号+密码登录、邮箱+密码登录、邮箱验证码登录、登录失败、新建→完成→刷新、忘记密码、导出、API Key 全链路、灵动岛展开收起，以及登录页/首页首屏脚本体积门；跑在独立 `e2e.db` 与本地 SMTP sink 上，默认用本机 Edge（`PW_CHANNEL` 可覆盖）。
-- 两道非测试质量门：`check:errors`（错误码契约，56 个码）与 `check:bundle`（gzip 体积预算）。
+- 两道非测试质量门：`check:errors`（错误码契约，59 个码）与 `check:bundle`（gzip 体积预算）。
 - CI 两条 job：`ci` 执行迁移、lint、typecheck、错误码契约、测试、构建、总量体积预算；`e2e` 装 chromium 后跑 12 条浏览器用例（含首屏体积门）。
 - 仍缺 AI 输出的离线评测集；ops 已有服务端单测，但端到端质量仍依赖真实模型。
 
@@ -302,7 +303,7 @@
 | 只有导出 | `/api/export` | 换机恢复靠手工 | 增加导入与格式版本 |
 | 日历仅月视图 | 「周」按钮无行为 | 交互暗示未兑现 | 实现周视图或移除按钮 |
 | 旧数据只归第一个账号 | 迁移后挂 `legacy-owner` | 第二个账号从空白开始 | 注册页已提示；如需拆分需手工处理 |
-| 提交粒度较粗 | 26 个提交，功能多按阶段合并 | 单个功能难以独立回滚 | 后续按任务卡拆分提交并补标签 |
+| 提交粒度较粗 | 27 个提交，功能多按阶段合并 | 单个功能难以独立回滚 | 后续按任务卡拆分提交并补标签 |
 | 日志实现分散 | chat 路由自带 log 实现 | 字段与 `logApi` 略有差异 | 统一走 `lib/http.ts` 的 `logApi` |
 
 ## 暂缓事项
@@ -346,4 +347,5 @@ npx prisma generate
 ## 变更记录
 
 - 2026-11-16：首次整理阶段规划，覆盖 P0–P4-B 与后续 P5 方向。
-- 2026-11-29：补齐 P4-D（智能体上下文/ops/API Key）与 P4-E（灵动岛/桌面壳）阶段记录，基线与测试数字对齐到 24 个测试文件 / 191 用例 / 12 条 E2E / 13 个模型 / 12 个迁移。
+- 2026-11-29：补齐 P4-D（智能体上下文/ops/API Key）与 P4-E（灵动岛/桌面壳）阶段记录，基线与测试数字对齐到 25 个测试文件 / 197 用例 / 12 条 E2E / 14 个模型 / 13 个迁移。
+- 2026-11-29：新增 AI 删除撤销（`TaskDeletion` 快照 + `/api/tasks/restore` + 聊天撤销提示条），错误码增至 59 个。

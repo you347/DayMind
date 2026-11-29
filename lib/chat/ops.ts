@@ -1,13 +1,16 @@
 import { expandOccurrenceDates, REPEAT_LABEL } from '../repeat';
 import type { AiOp } from '../schemas';
-import { prisma } from '../db';
+import { prisma, TASK_WITH_SUBTASKS_INCLUDE } from '../db';
 import { shiftDateKey, type ContextTaskRef } from './context';
+import { UNDO_WINDOW_MS, type DeletedTaskUndo } from './undo';
 
 export interface OpsResult {
   ok: number;
   failed: number;
   /** 每条指令的执行说明，拼进回复让用户看到「到底动了什么」 */
   notes: string[];
+  /** 本轮被删除、可在撤销窗口内恢复的任务 */
+  deletedTasks?: DeletedTaskUndo[];
 }
 
 /**
@@ -103,13 +106,58 @@ export async function applyOps(
             failNote(`找不到编号 #${op.target}`);
             break;
           }
-          const deleted = await prisma.task.deleteMany({ where: { id: ref.id, userId } });
-          if (deleted.count === 0) {
+          const snapshot = await prisma.task.findFirst({
+            where: { id: ref.id, userId },
+            include: TASK_WITH_SUBTASKS_INCLUDE,
+          });
+          if (!snapshot) {
             failNote(`找不到任务「${ref.title}」`);
             break;
           }
+          // 顺手清理该账号已过期的撤销记录，避免快照表无限增长
+          await prisma.taskDeletion
+            .deleteMany({ where: { userId, expiresAt: { lte: new Date() } } })
+            .catch(() => undefined);
+
+          const payload = {
+            id: snapshot.id,
+            date: snapshot.date,
+            time: snapshot.time,
+            title: snapshot.title,
+            desc: snapshot.desc,
+            color: snapshot.color,
+            icon: snapshot.icon,
+            duration: snapshot.duration,
+            location: snapshot.location,
+            completed: snapshot.completed,
+            priority: snapshot.priority,
+            estimatedMinutes: snapshot.estimatedMinutes,
+            reminderAt: snapshot.reminderAt,
+            source: snapshot.source,
+            repeatRule: snapshot.repeatRule,
+            createdAt: snapshot.createdAt.toISOString(),
+            subtasks: snapshot.subtasks.map((subtask) => ({
+              id: subtask.id,
+              title: subtask.title,
+              completed: subtask.completed,
+              position: subtask.position,
+            })),
+          };
+          const [deletion] = await prisma.$transaction([
+            prisma.taskDeletion.create({
+              data: {
+                userId,
+                taskId: snapshot.id,
+                title: snapshot.title,
+                snapshot: JSON.stringify(payload),
+                expiresAt: new Date(Date.now() + UNDO_WINDOW_MS),
+              },
+            }),
+            prisma.task.delete({ where: { id: snapshot.id, userId } }),
+          ]);
           result.ok += 1;
-          result.notes.push(`删除任务「${ref.title}」`);
+          result.notes.push(`删除任务「${snapshot.title}」`);
+          (result.deletedTasks ??= []).push({ token: deletion.id, title: snapshot.title });
           break;
         }
 

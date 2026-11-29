@@ -54,6 +54,7 @@ Authorization: Bearer dmak_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 | POST | `/api/tasks` | 创建任务；`repeatRule: daily/weekdays/weekly` 会展开 30 天 |
 | PATCH | `/api/tasks/[id]` | 改标题/时间/日期/完成状态等 |
 | DELETE | `/api/tasks/[id]` | 删除任务 |
+| POST | `/api/tasks/restore` | 撤销 AI 删除：`{ "tokens": ["..."] }`，10 分钟窗口内恢复任务与子任务 |
 | POST | `/api/tasks/[id]/subtasks` | 加子任务 |
 | PATCH / DELETE | `/api/subtasks/[id]` | 改 / 删子任务 |
 
@@ -149,7 +150,7 @@ curl -s -X POST "$DAYMIND_BASE/api/chat" \
   }'
 ```
 
-返回的 `data.opsApplied` 会告诉你有几条指令成功、几条失败。
+返回的 `data.opsApplied` 会告诉你有几条指令成功、几条失败。若本轮删除过任务，`data.deletedTasks` 会给出 `{ token, title }` 列表，可在 10 分钟内调用 `POST /api/tasks/restore` 撤销。
 
 ### 4.5 Node.js 最小客户端
 

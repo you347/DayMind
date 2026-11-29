@@ -8,17 +8,26 @@ import {
   Search,
   Send,
   Sparkles,
+  Undo2,
   User,
+  X,
 } from 'lucide-react';
 import { isTaskOnDate, useAppStore } from '../../store/useAppStore';
 import { dateKeyFromOffset, todayKey } from '../../../lib/date';
-import { requestChatStream } from '../../../lib/api';
+import { requestChatStream, restoreDeletedTasks } from '../../../lib/api';
 import ScheduleCard from '../ScheduleCard';
 import WeatherCard from '../WeatherCard';
 
 type TaskFilter = 'today' | 'all' | 'done';
 
 type ChatMode = 'plan' | 'review' | 'weekly-review';
+
+type UndoToast = {
+  tokens: string[];
+  titles: string[];
+  state: 'ready' | 'busy' | 'done' | 'error';
+  message?: string;
+};
 
 const FILTERS: { key: TaskFilter; label: string }[] = [
   { key: 'today', label: '今天' },
@@ -35,6 +44,8 @@ export default function ChatView() {
   } | null>(null);
   const [filter, setFilter] = useState<TaskFilter>('today');
   const [query, setQuery] = useState('');
+  /** AI 删除后的撤销提示；token 服务端保留 10 分钟 */
+  const [undoToast, setUndoToast] = useState<UndoToast | null>(null);
   /** 流式回复进行中的已上屏文本（null = 尚未有增量，显示骨架屏） */
   const [streamText, setStreamText] = useState<string | null>(null);
   const chatHistory = useAppStore((state) => state.chatHistory);
@@ -143,9 +154,17 @@ export default function ChatView() {
       );
       if (data.meta) applyMeta(data.meta);
       if (data.plan && data.plan.length > 0) applyPlan(data.plan);
-      // ops 直接改了服务端数据（完成/改期/删除/重复任务），拉一次快照让界面同步
+      // ops 直接改了服务端数据（完成/改期/删除/重复任务），先拉快照再开放撤销，
+      // 避免用户撤销时的第二次快照被更早的旧快照覆盖
       if (data.opsApplied && data.opsApplied.ok + data.opsApplied.failed > 0) {
-        void useAppStore.getState().bootstrap();
+        await useAppStore.getState().bootstrap();
+      }
+      if (data.deletedTasks.length > 0) {
+        setUndoToast({
+          tokens: data.deletedTasks.map((item) => item.token),
+          titles: data.deletedTasks.map((item) => item.title),
+          state: 'ready',
+        });
       }
       replaceLastMessage(data.reply, data.planApplied);
     } catch (error) {
@@ -164,6 +183,36 @@ export default function ChatView() {
       streamBuffer.current = '';
       setStreamText(null);
       setSending(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!undoToast) return;
+    const delay = undoToast.state === 'done' || undoToast.state === 'error' ? 4_000 : 12_000;
+    const timer = setTimeout(() => setUndoToast(null), delay);
+    return () => clearTimeout(timer);
+  }, [undoToast]);
+
+  const handleUndoDelete = async () => {
+    if (!undoToast || undoToast.state === 'busy') return;
+    const { tokens, titles } = undoToast;
+    setUndoToast({ tokens, titles, state: 'busy' });
+    try {
+      const result = await restoreDeletedTasks(tokens);
+      await useAppStore.getState().bootstrap();
+      setUndoToast({
+        tokens,
+        titles,
+        state: 'done',
+        message: `已恢复 ${result.restored} 个任务${result.skipped > 0 ? `，${result.skipped} 个已过期` : ''}`,
+      });
+    } catch (error) {
+      setUndoToast({
+        tokens,
+        titles,
+        state: 'error',
+        message: error instanceof Error ? error.message : '撤销失败，请稍后重试',
+      });
     }
   };
 
@@ -315,6 +364,41 @@ export default function ChatView() {
         )}
         <div ref={bottomRef} />
       </div>
+
+      {undoToast && (
+        <div
+          role="group"
+          aria-label="AI 删除撤销"
+          className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-2rem)] sm:w-auto sm:max-w-lg flex items-center gap-3 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl animate-in slide-in-from-bottom-2"
+        >
+          <Undo2 size={16} className="text-amber-300 shrink-0" />
+          <span role="status" aria-live="polite" className="min-w-0 flex-1">
+            {undoToast.state === 'done' || undoToast.state === 'error'
+              ? undoToast.message
+              : `已删除「${undoToast.titles[0]}」${
+                  undoToast.titles.length > 1 ? `等 ${undoToast.titles.length} 个任务` : ''
+                }`}
+          </span>
+          {(undoToast.state === 'ready' || undoToast.state === 'busy') && (
+            <button
+              type="button"
+              onClick={() => void handleUndoDelete()}
+              disabled={undoToast.state === 'busy'}
+              className="shrink-0 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-60 px-3 py-1.5 text-[11px] font-bold text-amber-200 transition-colors"
+            >
+              {undoToast.state === 'busy' ? '恢复中…' : '撤销'}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="关闭撤销提示"
+            onClick={() => setUndoToast(null)}
+            className="p-1 rounded-full hover:bg-white/10 transition-colors shrink-0"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] sm:w-[85%] max-w-3xl bg-white/80 backdrop-blur-xl border border-white rounded-[32px] shadow-lg p-2 flex items-center gap-2 sm:gap-3 transition-[background-color,border-color,box-shadow] duration-200 focus-within:bg-white focus-within:border-blue-200 focus-within:shadow-xl">
         <button

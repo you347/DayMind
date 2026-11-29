@@ -27,6 +27,7 @@ model User {
   focusSessions FocusSession[]
   moodLogs      MoodLog[]
   apiKeys       ApiKey[]
+  taskDeletions TaskDeletion[]
 }
 
 // 外部智能体接入凭证：只存令牌 SHA-256 摘要，明文仅在创建时返回一次
@@ -80,6 +81,20 @@ model Task {
   subtasks         Subtask[]
 
   @@index([userId, date])
+}
+
+// AI 删除任务后的短期撤销快照；恢复成功后立即删除，过期记录按窗口清理
+model TaskDeletion {
+  id        String   @id @default(cuid())
+  userId    String
+  taskId    String
+  title     String
+  snapshot  String // JSON：任务全量字段 + 子任务
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
 }
 
 // 任务子项（检查清单），随任务一起展示与勾选
