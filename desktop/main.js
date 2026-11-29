@@ -12,11 +12,69 @@ const fs = require('node:fs');
  * - 拖拽结束后重算锚点；显示器/缩放变化时重算并广播。
  */
 
-const BASE_URL = (process.env.DAYMIND_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
+const DEFAULT_URL = 'http://127.0.0.1:3000';
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+/**
+ * 只允许本机 http(s) 地址：DAYMIND_URL 是壳唯一的远程内容来源，
+ * 一旦指向外部站点，preload 暴露的岛 IPC 就会跟着落到那个源上。
+ */
+function resolveBaseUrl(raw) {
+  if (!raw) return DEFAULT_URL;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('protocol');
+    if (!LOOPBACK_HOSTS.has(url.hostname)) throw new Error('host');
+    return url.origin;
+  } catch {
+    console.warn(`[security] DAYMIND_URL 仅允许本机 http(s) 地址，已回退到 ${DEFAULT_URL}`);
+    return DEFAULT_URL;
+  }
+}
+
+const BASE_URL = resolveBaseUrl(process.env.DAYMIND_URL);
 const PARTITION = 'persist:daymind';
 /** 窗口比内容大出来的边距（每边） */
 const PAD = 12;
 const IS_SMOKE = process.argv.includes('--smoke');
+
+function isSameOrigin(target) {
+  try {
+    return new URL(target).origin === BASE_URL;
+  } catch {
+    return false;
+  }
+}
+
+/** 拦截一切离开 DayMind 同源的导航与新窗口，避免 IPC 暴露面跟着页面漂走 */
+function hardenWindow(win, label) {
+  const block = (event, url) => {
+    if (isSameOrigin(url)) return;
+    event.preventDefault();
+    console.warn(`[security] ${label} 已拦截外部导航：${url}`);
+  };
+  win.webContents.on('will-navigate', block);
+  win.webContents.on('will-redirect', block);
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    console.warn(`[security] ${label} 已拦截新窗口：${url}`);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-attach-webview', (event) => event.preventDefault());
+}
+
+/** 只放行提醒通知与剪贴板写入，其余权限（摄像头/麦克风/定位等）一律拒绝 */
+function hardenSession() {
+  const allowed = new Set(['notifications', 'clipboard-sanitized-write']);
+  const ses = session.fromPartition(PARTITION);
+  const granted = (permission, origin) => allowed.has(permission) && isSameOrigin(origin);
+
+  ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    callback(granted(permission, details?.requestingUrl ?? webContents.getURL()));
+  });
+  ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin) =>
+    granted(permission, requestingOrigin),
+  );
+}
 
 const STATE_TABLE = {
   idle: { width: 260, height: 42, passthrough: true },
@@ -84,13 +142,14 @@ function createIslandWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
       backgroundThrottling: false,
       partition: PARTITION,
     },
   });
 
+  hardenWindow(win, '灵动岛');
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setIgnoreMouseEvents(true, { forward: true });
   win.setMenu(null);
@@ -125,6 +184,7 @@ function openAppWindow() {
       sandbox: true,
     },
   });
+  hardenWindow(appWin, '主窗口');
   appWin.loadURL(BASE_URL);
   appWin.on('closed', () => {
     appWin = null;
@@ -260,6 +320,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     registerIpc();
+    hardenSession();
     watchDisplays();
     islandWin = createIslandWindow();
     if (!IS_SMOKE) createTray();
