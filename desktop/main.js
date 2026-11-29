@@ -149,6 +149,8 @@ function createIslandWindow() {
     },
   });
 
+  // 先登记到全局，保证页面首帧发起的 resize IPC 能通过来源校验
+  islandWin = win;
   hardenWindow(win, '灵动岛');
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setIgnoreMouseEvents(true, { forward: true });
@@ -224,8 +226,26 @@ function createTray() {
   }
 }
 
+/**
+ * 只接受灵动岛窗口、且页面仍在 DayMind 同源的 IPC 调用。
+ * 防止同一分区里的其它渲染进程、或岛页面被导航到外部后继续借用岛能力。
+ */
+function isTrustedIslandSender(event, channel) {
+  const frameUrl = event.senderFrame?.url ?? '';
+  const trusted =
+    islandWin !== null &&
+    !islandWin.isDestroyed() &&
+    event.sender === islandWin.webContents &&
+    isSameOrigin(frameUrl);
+  if (!trusted) {
+    console.warn(`[security] 拒绝非灵动岛来源的 IPC：${channel}（${frameUrl || 'unknown'}）`);
+  }
+  return trusted;
+}
+
 function registerIpc() {
   ipcMain.handle('island:resize', (event, payload) => {
+    if (!isTrustedIslandSender(event, 'island:resize')) return null;
     const win = BrowserWindow.fromWebContents(event.sender);
     const state = payload && typeof payload.state === 'string' ? payload.state : 'idle';
     const bounds = applyState(win, state);
@@ -233,6 +253,7 @@ function registerIpc() {
   });
 
   ipcMain.on('island:passthrough', (event, enabled) => {
+    if (!isTrustedIslandSender(event, 'island:passthrough')) return;
     const win = BrowserWindow.fromWebContents(event.sender);
     if (win && !win.isDestroyed()) {
       win.setIgnoreMouseEvents(Boolean(enabled), { forward: true });
@@ -240,6 +261,7 @@ function registerIpc() {
   });
 
   ipcMain.on('island:drag', (event, payload) => {
+    if (!isTrustedIslandSender(event, 'island:drag')) return;
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win || win.isDestroyed()) return;
     const dx = Number(payload?.dx) || 0;
@@ -249,6 +271,7 @@ function registerIpc() {
   });
 
   ipcMain.on('island:drag-end', (event) => {
+    if (!isTrustedIslandSender(event, 'island:drag-end')) return;
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win || win.isDestroyed()) return;
     const bounds = win.getBounds();
@@ -258,7 +281,10 @@ function registerIpc() {
     targetDisplayId = display.id;
   });
 
-  ipcMain.on('island:open-app', () => openAppWindow());
+  ipcMain.on('island:open-app', (event) => {
+    if (!isTrustedIslandSender(event, 'island:open-app')) return;
+    openAppWindow();
+  });
 }
 
 function watchDisplays() {
