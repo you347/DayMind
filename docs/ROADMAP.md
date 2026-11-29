@@ -2,9 +2,9 @@
 
 ## 文档说明
 
-- 本文记录 DayMind 截至 **2026-11-17** 的已完成阶段、当前基线与后续方向。
+- 本文记录 DayMind 截至 **2026-11-29** 的已完成阶段、当前基线与后续方向。
 - 依据：当前工作区代码、`prisma/migrations`、`package.json`、`next.config.ts`、CI 配置与 `git log`。
-- 需要说明的是，仓库 `git log` 目前只有两个提交（脚手架、早期 API 接入），P2 之后的功能主要存在于工作区文件中，尚未形成提交历史。因此阶段划分以迁移目录和代码现状为准，提交记录只作参考。
+- 仓库已有 22 个提交，覆盖脚手架、账号体系、智能体接入、灵动岛与桌面壳；阶段划分仍以迁移目录和代码现状为准。
 - 本文只做规划，不代表已排期；未完成项需要在动手前单独确认范围与验收标准。
 
 ## 阶段总览
@@ -21,6 +21,8 @@
 | P4-A | 重复任务与提醒增强 | 已完成 | 迁移 `20261116183000_add_repeat_rule_and_reminder_sound` |
 | P4-B | 天气感知与规划增强 | 已完成 | `lib/weather.ts`、`/api/weather`、迁移 `20261116190000_add_preference_city` |
 | P4-C | 账号体系与多用户数据隔离 | 已完成 | `lib/auth/*`、`app/login`、迁移 `20261117193000_add_auth` |
+| P4-D | 智能体上下文、ops 操作与 API Key 接入 | 已完成 | `lib/chat/*`、`app/api/keys/*`、迁移 `20261119140336_add_api_keys` |
+| P4-E | 灵动岛（Web）与 Electron 桌面壳 | 已完成 | `DynamicIsland.tsx`、`app/island/*`、`desktop/*` |
 | P5 | 可靠性、部署与体验增强 | 进行中（P5-A 部分完成） | 见「后续方向」 |
 
 ## 已完成阶段
@@ -153,12 +155,37 @@
 - 发送限流：验证码每账号 3 封/10 分钟，找回按邮箱 3 封/10 分钟 + IP 10 封/小时；验证码邮件昵称做 HTML 转义。
 - 数据隔离：所有查询与更新都带 `userId`，别人的资源统一返回 404；接口层过滤 + 外键约束双层兜底。
 
-## 当前基线（2026-11-17）
+### P4-D · 智能体上下文、ops 操作与 API Key 接入
+
+**目标**：让 AI 看得见已有安排、能对真实数据动手，并允许外部 agent 系统调用 DayMind。
+
+**交付**
+
+- 上下文注入：`lib/chat/context.ts` 取今天/明天/后天（含 `planDate`）的任务与今日习惯打卡状态，按日期分组并分配一次性短 ID。
+- ops 白名单：`lib/chat/ops.ts` 执行 7 类指令（完成/重新打开/改期/删除任务、打卡、建重复任务、改偏好），每条强制 `userId` 归属校验，单条失败不影响其它指令；模型漏输出偏好指令时由 `inferPreferenceOps` 确定性兜底。
+- 计划落库：`lib/chat/plan.ts` 只删除目标日期的普通任务，保留重复任务条目，删除与创建在同一事务内完成。
+- 每周洞察：`lib/chat/weekly.ts` 汇总近 7 天任务完成率、专注时长、心情曲线与习惯打卡率；统计窗口以请求携带的本地日期为锚点。
+- API Key：`ApiKey` 模型与迁移 `20261119140336_add_api_keys`；`lib/auth/api-keys.ts` 只存 SHA-256 摘要，明文仅创建时返回，支持吊销与最近使用时间；`requireUser` 先 cookie 后 Bearer。
+- 管理接口：`GET/POST /api/keys`、`DELETE /api/keys/[id]`（软吊销、最多 5 把）；设置页「智能体接入」区块；文档 `docs/AGENT_API.md`。
+- 测试：`lib/chat/` 4 个测试文件覆盖上下文、ops、计划事务与周统计；`e2e/api-keys.spec.ts` 验证建 Key → 调用 → 吊销全链路。
+
+### P4-E · 灵动岛与桌面壳
+
+**目标**：把今日任务、习惯与专注压缩成不打断工作的顶部胶囊，并提供系统级悬浮窗。
+
+**交付**
+
+- Web 灵动岛：`app/components/DynamicIsland.tsx` 四态（idle/hover/expanded/panel）、水平拖拽与位置记忆、锁定、`Esc` 逐级回退、到点高亮与专注联动；纯逻辑在 `islandUtils.ts`，有 11 个单测。
+- 桌面壳：`desktop/` 通过 Electron 加载 `app/island`，透明置顶、默认鼠标穿透、托盘退出；与 Web 版共用同一套状态尺寸表。
+- 安全边界：`DAYMIND_URL` 只允许本机 http(s)，岛窗口 `sandbox: true`，拦截跨源导航与新窗口，权限只放行通知与剪贴板写入。
+- 测试：`e2e/island.spec.ts` 覆盖展开、面板、层级记忆与 `Esc` 回退；桌面壳提供 `npm run desktop:smoke` 四态截图自检。
+
+## 当前基线（2026-11-29）
 
 **数据与接口**
 
-- 12 个 Prisma 模型、11 个迁移（含 `User`（username/email 双唯一） / `Session` / `EmailToken` 与全表 `userId`）。
-- 24 个 Route Handler 文件，覆盖 auth（register/login/logout/me/password/forgot/reset/verify）、state、chat、tasks、subtasks、habits、focus、mood、weather、preferences、export、health。
+- 13 个 Prisma 模型、12 个迁移（含 `User`（username/email 双唯一） / `Session` / `EmailToken` / `ApiKey` 与全表 `userId`）。
+- 29 个 Route Handler 文件，覆盖 auth（register/login/logout/me/password/forgot/reset/verify）、state、chat、tasks、subtasks、habits、focus、mood、weather、preferences、keys、export、health。
 - SQLite 单库，邮箱 + 密码账号，数据按 `userId` 隔离；同一实例可注册多个独立个人账号。
 - 会话：HttpOnly cookie + 数据库令牌摘要，30 天滑动过期，改密码踢掉其它设备。
 
@@ -168,15 +195,17 @@
 - 首页在服务端校验会话，未登录直接跳 `/login`，不会先渲染主界面再闪一下。
 - Zustand 按域拆 7 个 slice（ui/auth/task/chat/preference/focus/editor），`useAppStore` 只做组合；服务端快照启动；任务 CRUD 乐观更新与回滚。
 - 桌面侧边栏（≥768px）、右侧面板（≥1280px）、移动端顶部导航；非首屏视图用 `next/dynamic` 懒加载。
+- 顶部灵动岛（≥768px）：今日任务、习惯打卡、近 7 天完成度与番茄专注；`app/island` 作为 Electron 壳的独立路由。
+- 桌面壳 `desktop/`：透明置顶悬浮窗，托盘可退出，与 Web 端共用登录分区。
 - 快捷键 `N` 新建任务、`/` 聚焦聊天。
 
 **质量**
 
-- 19 个测试文件、139 个用例：15 个文件是 node 环境的纯函数/schema 测试，4 个文件是 jsdom 组件测试（TaskEditor / AuthForm / AccountSection / ReminderWatcher，含 4 条 a11y 回归）。
-- 10 条 Playwright E2E：四字段注册进首页、账号+密码登录、邮箱+密码登录、邮箱验证码登录、登录失败、新建→完成→刷新、忘记密码、导出，以及登录页/首页首屏脚本体积门；跑在独立 `e2e.db` 与本地 SMTP sink 上，默认用本机 Edge（`PW_CHANNEL` 可覆盖）。
-- 两道非测试质量门：`check:errors`（错误码契约）与 `check:bundle`（gzip 体积预算）。
-- CI 两条 job：`ci` 执行迁移、lint、typecheck、错误码契约、测试、构建、总量体积预算；`e2e` 装 chromium 后跑 8 条浏览器用例（含首屏体积门）。
-- 当前没有组件测试、E2E 测试，也没有 AI 输出的离线评测集。
+- 24 个测试文件、191 个用例：20 个文件是 node 环境的纯函数/schema/服务端逻辑测试，4 个文件是 jsdom 组件测试（TaskEditor / AuthForm / AccountSection / ReminderWatcher，含 4 条 a11y 回归）；其中灵动岛纯逻辑 11 个用例。
+- 12 条 Playwright E2E：四字段注册进首页、账号+密码登录、邮箱+密码登录、邮箱验证码登录、登录失败、新建→完成→刷新、忘记密码、导出、API Key 全链路、灵动岛展开收起，以及登录页/首页首屏脚本体积门；跑在独立 `e2e.db` 与本地 SMTP sink 上，默认用本机 Edge（`PW_CHANNEL` 可覆盖）。
+- 两道非测试质量门：`check:errors`（错误码契约，56 个码）与 `check:bundle`（gzip 体积预算）。
+- CI 两条 job：`ci` 执行迁移、lint、typecheck、错误码契约、测试、构建、总量体积预算；`e2e` 装 chromium 后跑 12 条浏览器用例（含首屏体积门）。
+- 仍缺 AI 输出的离线评测集；ops 已有服务端单测，但端到端质量仍依赖真实模型。
 
 ## 后续方向
 
@@ -255,8 +284,8 @@
 
 候选任务：
 
-1. **组件测试**：TaskEditor、HabitsView、ReminderWatcher 的关键交互。
-2. **E2E**：Playwright 覆盖「加载快照 → 新建任务 → 勾选 → 刷新后仍在 → 导出」。
+1. **组件测试**：TaskEditor、ReminderWatcher、AuthForm 已覆盖；继续补 HabitsView、灵动岛面板与设置页的关键交互。
+2. **E2E**：已覆盖注册登录、任务、导出、API Key 与灵动岛；继续补 AI ops 与周洞察的浏览器链路。
 3. **可访问性**：键盘可达性、焦点管理、对比度、`aria-live` 提醒。
 4. **错误边界**：为视图增加 error boundary，避免单个视图异常拖垮整页。
 5. **依赖升级**：建立升级节奏，优先处理 Next.js / React / Prisma 的破坏性变更。
@@ -273,7 +302,7 @@
 | 只有导出 | `/api/export` | 换机恢复靠手工 | 增加导入与格式版本 |
 | 日历仅月视图 | 「周」按钮无行为 | 交互暗示未兑现 | 实现周视图或移除按钮 |
 | 旧数据只归第一个账号 | 迁移后挂 `legacy-owner` | 第二个账号从空白开始 | 注册页已提示；如需拆分需手工处理 |
-| 提交历史不完整 | 只有 2 个提交 | 难以追溯变更 | 在阶段性工作完成后形成提交与标签 |
+| 提交粒度较粗 | 22 个提交，功能多按阶段合并 | 单个功能难以独立回滚 | 后续按任务卡拆分提交并补标签 |
 | 日志实现分散 | chat 路由自带 log 实现 | 字段与 `logApi` 略有差异 | 统一走 `lib/http.ts` 的 `logApi` |
 
 ## 暂缓事项
@@ -311,7 +340,10 @@ npx prisma generate
 7. 习惯打卡、连续天数与删除级联。
 8. 设置页导出 JSON，counts 与实际数据一致。
 9. 生产构建下 Service Worker 注册成功，`/manifest.webmanifest` 与图标可访问。
+10. 设置页创建 API Key，用 Bearer 调 `/api/state` 成功；吊销后立即 401。
+11. 灵动岛展开/面板/`Esc` 回退正常；桌面壳 `npm run desktop:smoke` 四态截图正常。
 
 ## 变更记录
 
 - 2026-11-16：首次整理阶段规划，覆盖 P0–P4-B 与后续 P5 方向。
+- 2026-11-29：补齐 P4-D（智能体上下文/ops/API Key）与 P4-E（灵动岛/桌面壳）阶段记录，基线与测试数字对齐到 24 个测试文件 / 191 用例 / 12 条 E2E / 13 个模型 / 12 个迁移。

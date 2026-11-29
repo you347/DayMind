@@ -27,7 +27,8 @@ DayMind 是一个本地优先（local-first）的个人日程与习惯助手。�
 - **数据洞察**：任务完成率、已完成任务预计时长、真实专注时长、连续完成天数、当前能量环与近 7 天能量趋势。
 - **晚间复盘**：基于当天任务完成情况与专注记录，让 AI 生成一段不超过 160 字的复盘，不修改计划。
 - **天气感知**：聊天页顶部显示今日天气（Open-Meteo 优先，失败自动回退 wttr.in，免 Key）；生成计划时把目标日期天气拼入系统提示，并在设置页配置城市。
-- **系统设置**：昵称、AI 沟通语调、详细模式、桌面通知权限、提醒提示音、本机数据统计、全量数据导出、PWA 安装入口。
+- **系统设置**：昵称、AI 沟通语调、详细模式、桌面通知权限、提醒提示音、本机数据统计、全量数据导出、PWA 安装入口、智能体接入（API Key 创建与吊销）。
+- **智能体接入**：在设置页创建 `dmak_` API Key 后，外部脚本或另一个 agent 可用 `Authorization: Bearer` 调用全部业务接口，详见 [docs/AGENT_API.md](docs/AGENT_API.md)。
 - **PWA**：生产构建下可安装到桌面 / 手机主屏幕；Service Worker 只缓存静态资源，页面与 API 始终走网络。
 - **快捷键**：`N` 新建任务，`/` 跳到今日视图并聚焦聊天输入框。
 
@@ -94,19 +95,24 @@ daymind-agent/
 │  ├─ mappers.ts               # Prisma 模型 → 前端类型
 │  ├─ env.ts                   # AI 环境变量校验与 URL 归一化
 │  ├─ http.ts                  # 统一响应 envelope、请求体限制、写请求守卫、结构化日志
-│  ├─ errors.ts                # 错误码注册表（48 个）与 toErrorResponse
+│  ├─ errors.ts                # 错误码注册表（56 个）与 toErrorResponse
 │  ├─ observability.ts         # 请求级 requestId、耗时与脱敏日志
 │  ├─ rate-limit.ts            # 进程内固定窗口限流（chat / export 共用）
 │  ├─ repeat.ts                # 重复规则展开与日期偏移
 │  ├─ date.ts                  # 本地时区日期与时间工具
+│  ├─ chat/                    # AI 聊天核心逻辑（routes 只做编排）
+│  │  ├─ context.ts            # 近三天任务/习惯上下文注入与短 ID 映射
+│  │  ├─ ops.ts                # ops 白名单执行与偏好指令兜底
+│  │  ├─ plan.ts               # 计划替换落库（保留重复任务）
+│  │  └─ weekly.ts             # 近 7 天周洞察统计
 │  ├─ replyStream.ts           # 从流式 JSON 中增量提取 reply
 │  ├─ weather.ts               # 多源天气读取（Open-Meteo → wttr.in）、缓存与提示词格式化
 │  ├─ mail/                    # 邮件：SMTP 配置、nodemailer 发送、验证码模板
 │  ├─ chime.ts                 # Web Audio 合成提醒音
 │  └─ *.test.ts                # Vitest 单元测试
 ├─ prisma/
-│  ├─ schema.prisma            # 12 个模型
-│  ├─ migrations/              # 10 个迁移
+│  ├─ schema.prisma            # 13 个模型
+│  ├─ migrations/              # 12 个迁移
 │  └─ dev.db                   # 本地 SQLite（不提交）
 ├─ public/
 │  ├─ icon-512.png             # PWA 图标
@@ -267,6 +273,7 @@ AUTH_SECRET=<node -e "console.log(require('crypto').randomBytes(32).toString('ba
 | --- | --- |
 | `User` | 账号：`username`（唯一、小写，用于登录）、邮箱（唯一、小写）、scrypt 密码哈希、昵称、`emailVerified` |
 | `Session` | 会话：只存令牌 SHA-256 摘要、过期时间、UA |
+| `ApiKey` | 外部智能体凭证：`dmak_` 令牌的 SHA-256 摘要、展示前缀、最近使用与吊销时间 |
 | `Task` | 任务主表，含所属用户、日期、时间、优先级、预计时长、提醒、来源、重复规则 |
 | `Subtask` | 任务子项，随任务级联删除 |
 | `Habit` | 习惯定义（名称、图标、颜色），按用户归属 |
@@ -294,7 +301,8 @@ prisma/migrations/
 ├─ 20261117193000_add_auth                     # User / Session + 各表加 userId，旧数据归 legacy-owner
 ├─ 20261117201000_preference_user_id_pk        # 偏好表改用 userId 做主键
 ├─ 20261117204000_add_email_verification       # User.emailVerified + EmailToken
-└─ 20261117223000_add_username                 # User.username（登录账号，唯一）
+├─ 20261117223000_add_username                 # User.username（登录账号，唯一）
+└─ 20261119140336_add_api_keys                 # ApiKey（外部智能体 Bearer 凭证）
 ```
 
 > 升级说明：`add_auth` 会把升级前的所有数据挂到一个不可登录的 `legacy-owner` 账号；**第一个注册的账号会在注册事务里整体接管**这些数据（含语调、城市、能量等偏好），随后删除占位账号。想保留旧数据，请在升级后立刻注册；如果想重新开始，可以注册第二个账号。
@@ -316,10 +324,10 @@ npx prisma generate         # 重新生成 Client（npm install 后自动执行�
 npm run lint          # ESLint
 npm run typecheck     # tsc --noEmit
 npm run check:errors  # 错误码契约：路由只允许引用 lib/errors.ts 的注册表
-npm test              # Vitest，当前 19 个文件 / 139 个用例（含 25 个组件测试）
+npm test              # Vitest，当前 24 个文件 / 191 个用例（含 26 个组件测试）
 npm run build         # 生产构建
 npm run check:bundle  # 静态 JS 体积预算（baseline: bundle-budget.json）
-npm run e2e           # Playwright，10 条用例（8 条主链路 + 2 条首屏体积；默认用本机 Edge）
+npm run e2e           # Playwright，12 条用例（10 条主链路 + 2 条首屏体积；默认用本机 Edge）
 npm run start         # 启动生产服务（默认监听所有网卡）
 npm run start:local   # 只监听 127.0.0.1，推荐
 ```
@@ -327,6 +335,10 @@ npm run start:local   # 只监听 127.0.0.1，推荐
 单元测试覆盖：
 
 - `lib/schemas.test.ts`：AI 输出与任务创建/更新 schema 的兼容性，日期/时间边界（2026-02-31、25:00），模型时间与提醒时间的归一化（含 PATCH 不覆盖默认值的回归断言）
+- `lib/chat/context.test.ts`：上下文日期窗口、短 ID 分配、日期分组标题与习惯打卡状态
+- `lib/chat/ops.test.ts`：7 类 ops 的成功/失败分支、`userId` 归属校验、偏好指令兜底
+- `lib/chat/plan.test.ts`：计划替换只清理普通任务、可选字段映射与事务写入
+- `lib/chat/weekly.test.ts`：近 7 天统计锚点、四维汇总与空态文案
 - `lib/repeat.test.ts`：重复规则展开、提醒时间偏移、日期差
 - `lib/date.test.ts`：本地日期键、时刻键与最近日期序列
 - `lib/env.test.ts`：环境变量校验与 URL 归一化
@@ -341,12 +353,13 @@ npm run start:local   # 只监听 127.0.0.1，推荐
 - `lib/auth/codes.test.ts`：验证码生成、HMAC 摘要与用途隔离
 - `lib/mail/config.test.ts`：SMTP 默认值、必填项与端口回落
 - `lib/mail/templates.test.ts`：验证/重置邮件内容与昵称转义
+- `app/components/__tests__/islandUtils.test.ts`：灵动岛四态尺寸、拖拽夹取、`Esc` 回退与到点判定
 - `app/components/__tests__/TaskEditor.test.tsx`：空标题拦截、新建/编辑、子任务增删勾选
 - `app/components/__tests__/AuthForm.test.tsx`：登录、注册长度校验、忘记密码三步
 - `app/components/__tests__/AccountSection.test.tsx`：未验证/已验证状态、发码与确认
 - `app/components/__tests__/ReminderWatcher.test.tsx`：到期提醒、localStorage 去重、已完成不提醒
 - `app/components/__tests__/AuthForm.test.tsx` 内的 a11y 用例：tab/panel 关联、方向键切换、`aria-describedby` 指向出错字段
-- `e2e/auth|tasks|password-reset|export.spec.ts`：注册进首页、新建→完成→刷新、登录失败、忘记密码、导出（独立 e2e.db + 本地 SMTP sink）
+- `e2e/auth|tasks|password-reset|export|api-keys|island.spec.ts`：注册进首页、新建→完成→刷新、登录失败、忘记密码、导出、API Key 全链路、灵动岛展开与收起（独立 e2e.db + 本地 SMTP sink）
 - `e2e/performance.spec.ts`：登录页与首页首屏脚本体积（baseline 见 `bundle-budget.json` 的 `firstLoad`），并断言设置视图确实是按需加载
 
 CI（`.github/workflows/ci.yml`）在 push 到 `main` 和 PR 时执行：
@@ -374,7 +387,7 @@ CI 使用占位的 AI 环境变量，不会真正调用模型服务。`e2e` job 
 
 所有 API 响应都带 `Cache-Control: no-store`，避免浏览器缓存到过期的本地数据。
 
-**除 `/api/health` 与 `/api/auth/*` 外，所有接口都要求登录**；未登录返回 `401 UNAUTHORIZED`，前端会自动跳转 `/login`。
+**除 `/api/health` 与 `/api/auth/*` 外，所有接口都要求登录**；未登录返回 `401 UNAUTHORIZED`，前端会自动跳转 `/login`。外部脚本也可以改用 `Authorization: Bearer dmak_...` 调用同一套接口。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -404,6 +417,8 @@ CI 使用占位的 AI 环境变量，不会真正调用模型服务。`e2e` job 
 | `GET` | `/api/mood` | 最近 N 天心情/能量历史（`?days=`，1–90） |
 | `GET` | `/api/weather` | 今日/明日天气；`?city=` 优先，否则读偏好城市；不可用时返回 `available: false` |
 | `PATCH` | `/api/preferences` | 更新偏好、能量、心情（昵称同步写回 `User.displayName`） |
+| `GET` / `POST` | `/api/keys` | 列出 / 创建外部智能体 API Key（明文只返回一次，只回显前缀） |
+| `DELETE` | `/api/keys/[id]` | 吊销 API Key（软删除，立即失效） |
 | `GET` | `/api/export` | 当前账号的全量 JSON 备份下载（不走统一 envelope） |
 
 账号接口的保护措施：
@@ -412,6 +427,7 @@ CI 使用占位的 AI 环境变量，不会真正调用模型服务。`e2e` job 
 - 注册按 IP 限制（5 次 / 小时），改密码按用户限制（5 次 / 5 分钟）
 - 邮箱不存在时也会跑一次同开销的哈希校验，避免用响应时间探测账号是否存在
 - 密码用 Node 内置 scrypt（N=16384, r=8, p=1）加随机盐；数据库里没有明文，也没有可逆加密
+- API Key 只存 SHA-256 摘要、创建时明文仅返回一次、吊销立即生效，每个账号最多 5 把活跃 Key
 
 `/api/chat` 的保护措施：
 
@@ -435,7 +451,7 @@ CI 使用占位的 AI 环境变量，不会真正调用模型服务。`e2e` job 
 - **账号与会话**：密码用 scrypt 加随机盐哈希；登录后签发 256 位随机令牌，cookie 为 `HttpOnly` + `SameSite=Lax`（HTTPS 下自动加 `Secure`），数据库只存令牌的 SHA-256 摘要。会话 30 天过期，剩余不足 20 天时滑动续期。
 - **数据隔离是双层的**：查询与更新都带 `userId`（`where: { id, userId }`），别人的资源命中 P2025 后统一返回 404，不泄露存在性；表上还有 `userId` 外键 + 级联删除兜底。
 - **账号模块用组合根装配**：`lib/auth/index.ts` 是唯一组装 `createAuthService({ prisma, hash, verify, issueSession })` 的地方，路由只依赖这个入口，密码哈希与会话签发可以在测试里替换。
-- **错误码单一出处**：`lib/errors.ts` 的 `ERROR_CODES` 登记 48 个码（HTTP 状态 + 中文文案），`fail()` 的类型只接受注册表里的键；`npm run check:errors` 在 CI 里兜底扫描裸字符串。
+- **错误码单一出处**：`lib/errors.ts` 的 `ERROR_CODES` 登记 56 个码（HTTP 状态 + 中文文案），`fail()` 的类型只接受注册表里的键；`npm run check:errors` 在 CI 里兜底扫描裸字符串。
 - **请求级可观测性**：`lib/observability.ts` 为每个请求生成 `requestId`（或沿用 `x-request-id`），`finish()` 输出 `route / status / durationMs`，并对 password、cookie、token、验证码等字段脱敏；响应头回写 `x-request-id`。
 - **状态分片与按需加载**：`app/store/slices/` 按域拆 7 个 slice（`useAppStore.ts` 只剩 29 行组合），非首屏的四个视图用 `next/dynamic` 懒加载；`e2e/performance.spec.ts` 用真实浏览器测量首屏脚本并守住 `bundle-budget.json` 的 `firstLoad`（当前登录页 150.4 KB、首页 164.7 KB，gzip 口径）。
 - **两道体积门分工**：`check:bundle` 管 `.next/static` 总量（防失控），`e2e` 里的首屏门管用户实际下载量（防退化）；代码分割会让总量上涨但首屏下降，两个指标不能互相替代。
