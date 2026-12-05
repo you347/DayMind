@@ -38,6 +38,12 @@ if (!isDev) {
 }
 
 const nextConfig: NextConfig = {
+  // 桌面安装包内置运行时：产物自带最小 node_modules 与 server.js
+  output: 'standalone',
+  // Prisma 查询引擎在运行时按文件路径加载，不被依赖图追踪，需显式打包
+  outputFileTracingIncludes: {
+    '/*': ['./node_modules/.prisma/client/**/*'],
+  },
   // 不暴露 X-Powered-By，减少指纹信息
   poweredByHeader: false,
   /**

@@ -1,14 +1,55 @@
 {
   "name": "daymind-island-desktop",
+  "productName": "DayMind",
   "version": "0.1.0",
   "private": true,
-  "description": "DayMind 灵动岛桌面悬浮窗（Electron）",
+  "description": "DayMind 灵动岛桌面悬浮窗（Electron，内置 Next 服务）",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "smoke": "electron . --smoke"
+    "smoke": "electron . --smoke",
+    "dist": "electron-builder --win nsis"
   },
   "devDependencies": {
-    "electron": "^35.0.0"
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.daymind.desktop",
+    "productName": "DayMind",
+    "artifactName": "DayMind-${version}-setup.${ext}",
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "dist-pkg"
+    },
+    "files": [
+      "main.js",
+      "server.js",
+      "preload.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../build/desktop-payload",
+        "to": "."
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "../public/icon-512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DayMind"
+    }
   }
 }

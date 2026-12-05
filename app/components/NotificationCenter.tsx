@@ -47,8 +47,10 @@ export default function NotificationCenter({ onClose }: { onClose: () => void })
     }
   }, []);
 
+  // 推迟到宏任务执行：load 会同步 setLoading，放在 effect 体内会触发级联渲染
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   useEffect(() => {

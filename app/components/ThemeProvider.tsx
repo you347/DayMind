@@ -39,6 +39,7 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
   const [mode, setModeState] = useState<ThemeMode>('system');
   const [resolved, setResolved] = useState<'light' | 'dark'>('light');
 
+  /* eslint-disable react-hooks/set-state-in-effect -- 首帧必须与 SSR 一致，存储与系统偏好只能在挂载后读取，否则会 hydration mismatch */
   useEffect(() => {
     const stored = readStoredThemeMode();
     const next = resolveTheme(stored, systemPrefersDark());
@@ -46,6 +47,7 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
     setResolved(next);
     applyTheme(next);
   }, []);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const setMode = useCallback((nextMode: ThemeMode) => {
     try {

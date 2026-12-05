@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, MoonStar, Plus, Search } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { NAV_ITEMS } from './Sidebar';
@@ -81,16 +81,14 @@ export default function CommandPalette() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setCommandOpen]);
 
-  // 打开时重置状态并聚焦输入框
+  // 打开时聚焦输入框；状态复位走下面的渲染期调整
   useEffect(() => {
     if (!open) return;
-    setQuery('');
-    setSelected(0);
     const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
     return () => window.clearTimeout(timer);
   }, [open]);
 
-  const close = () => setCommandOpen(false);
+  const close = useCallback(() => setCommandOpen(false), [setCommandOpen]);
 
   const items = useMemo<CommandItem[]>(() => {
     const normalized = query.trim().toLowerCase();
@@ -157,12 +155,26 @@ export default function CommandPalette() {
       normalized ? list.filter((item) => item.label.toLowerCase().includes(normalized)) : list;
 
     return [...taskItems, ...filterByQuery(actions), ...filterByQuery(views)];
-  }, [query, tasks, setActiveView, openTaskEditor, setCommandOpen]);
+  }, [query, tasks, setActiveView, openTaskEditor, close]);
+
+  // 打开瞬间复位查询与选中项：渲染期调整，避免在 effect 里同步 setState 触发级联渲染
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setQuery('');
+      setSelected(0);
+    }
+  }
 
   // 结果变化时把选中项收敛到合法范围
-  useEffect(() => {
-    setSelected((prev) => (prev < items.length ? prev : Math.max(0, items.length - 1)));
-  }, [items.length]);
+  const [itemCount, setItemCount] = useState(items.length);
+  if (items.length !== itemCount) {
+    setItemCount(items.length);
+    if (selected > Math.max(0, items.length - 1)) {
+      setSelected(Math.max(0, items.length - 1));
+    }
+  }
 
   // 键盘选择滚动到可视区
   useEffect(() => {
