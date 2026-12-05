@@ -1,6 +1,7 @@
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, session } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, session, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const { startEmbeddedServer } = require('./server');
 
 /**
  * DayMind 灵动岛桌面壳。
@@ -12,7 +13,9 @@ const fs = require('node:fs');
  * - 拖拽结束后重算锚点；显示器/缩放变化时重算并广播。
  */
 
-const BASE_URL = (process.env.DAYMIND_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
+/** 开发时连本机 dev server；安装包内由内嵌服务动态分配端口后覆盖 */
+let BASE_URL = (process.env.DAYMIND_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
+let embeddedServer = null;
 const PARTITION = 'persist:daymind';
 /** 窗口比内容大出来的边距（每边） */
 const PAD = 12;
@@ -136,9 +139,10 @@ function openAppWindow() {
 /** 托盘：没有任务栏图标的窗口必须给一个退出入口 */
 function createTray() {
   try {
-    const icon = nativeImage
-      .createFromPath(path.join(__dirname, '..', 'public', 'icon-512.png'))
-      .resize({ width: 16, height: 16 });
+    const iconPath = app.isPackaged
+      ? path.join(process.resourcesPath, 'app', 'public', 'icon-512.png')
+      : path.join(__dirname, '..', 'public', 'icon-512.png');
+    const icon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
     tray = new Tray(icon);
     tray.setToolTip('DayMind 灵动岛');
     tray.setContextMenu(
@@ -241,7 +245,8 @@ async function runSmoke(win) {
     await delay(700);
     const bounds = win.getBounds();
     const image = await win.webContents.capturePage();
-    const file = path.join(__dirname, `.smoke-${state}.png`);
+    const outDir = app.isPackaged ? app.getPath('userData') : __dirname;
+    const file = path.join(outDir, `.smoke-${state}.png`);
     fs.writeFileSync(file, image.toPNG());
     console.log(
       `[smoke] ${state} ${bounds.width}x${bounds.height} alwaysOnTop=${win.isAlwaysOnTop()} visible=${win.isVisible()} -> ${file}`,
@@ -259,6 +264,25 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
+    app.setAppUserModelId('com.daymind.desktop');
+
+    // 安装包：启动内置 Next 服务，数据与密钥落在用户目录
+    if (app.isPackaged && !process.env.DAYMIND_URL) {
+      try {
+        embeddedServer = await startEmbeddedServer({
+          serverDir: path.join(process.resourcesPath, 'app'),
+          templateDb: path.join(process.resourcesPath, 'template', 'daymind.db'),
+          userDataDir: app.getPath('userData'),
+          onLog: (line) => console.log('[server]', line),
+        });
+        BASE_URL = embeddedServer.baseUrl;
+      } catch (error) {
+        dialog.showErrorBox('DayMind 无法启动', String(error && error.message ? error.message : error));
+        app.quit();
+        return;
+      }
+    }
+
     registerIpc();
     watchDisplays();
     islandWin = createIslandWindow();
@@ -274,6 +298,11 @@ if (!app.requestSingleInstanceLock()) {
     app.on('activate', () => {
       if (!islandWin || islandWin.isDestroyed()) islandWin = createIslandWindow();
     });
+  });
+
+  // 退出时结束内嵌服务，避免残留 node 进程占用端口与数据库
+  app.on('will-quit', () => {
+    if (embeddedServer) embeddedServer.stop();
   });
 
   app.on('window-all-closed', () => {

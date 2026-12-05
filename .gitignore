@@ -59,3 +59,9 @@ yarn-error.log*
 next-env.d.ts
 desktop/node_modules/
 desktop/.smoke-*.png
+desktop/release/
+desktop/out/
+desktop/dist-pkg/
+build/daymind-template.db
+build/desktop-payload/
+deploy-server.log

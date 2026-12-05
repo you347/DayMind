@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { ArrowRight, MoonStar, Sunrise } from 'lucide-react';
 
 export type RitualKind = 'morning' | 'evening';
@@ -53,6 +53,11 @@ const COPY: Record<
   },
 };
 
+// 本地小时只在客户端可得：服务端快照返回 null 保证 SSR 一致，hydration 后再取真实值
+const subscribeHour = () => () => {};
+const getClientHour = () => new Date().getHours();
+const getServerHour = () => null;
+
 /** 聊天页天气卡下方的每日仪式卡：按时段展示晨间规划 / 晚间复盘与今日完成进度 */
 export default function DailyRitualCard({
   total,
@@ -60,12 +65,7 @@ export default function DailyRitualCard({
   onStart,
   disabled = false,
 }: DailyRitualCardProps) {
-  // 首屏由服务端渲染，挂载后再读取本地时间避免 hydration 不一致
-  const [hour, setHour] = useState<number | null>(null);
-
-  useEffect(() => {
-    setHour(new Date().getHours());
-  }, []);
+  const hour = useSyncExternalStore<number | null>(subscribeHour, getClientHour, getServerHour);
 
   const kind = hour === null ? 'morning' : resolveKind(hour);
   const copy = COPY[kind];
