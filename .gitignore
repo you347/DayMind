@@ -62,6 +62,7 @@ desktop/.smoke-*.png
 desktop/release/
 desktop/out/
 desktop/dist-pkg/
+desktop/dist-build/
 build/daymind-template.db
 build/desktop-payload/
 deploy-server.log

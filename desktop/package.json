@@ -1,7 +1,7 @@
 {
   "name": "daymind-island-desktop",
   "productName": "DayMind",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "DayMind 灵动岛桌面悬浮窗（Electron，内置 Next 服务）",
   "main": "main.js",
@@ -20,7 +20,7 @@
     "artifactName": "DayMind-${version}-setup.${ext}",
     "electronDist": "node_modules/electron/dist",
     "directories": {
-      "output": "dist-pkg"
+      "output": "dist-build"
     },
     "files": [
       "main.js",
