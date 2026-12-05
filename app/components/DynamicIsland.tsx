@@ -40,6 +40,24 @@ const OFFSET_KEY = 'daymind-island-offset';
 /** 习惯数据缓存 60s，避免每次展开都请求 */
 const HABIT_TTL_MS = 60_000;
 
+/** Electron preload 暴露的门面；浏览器里为 undefined，组件退化为纯 CSS 尺寸 */
+interface IslandBridge {
+  resize: (state: string) => Promise<{ width: number; height: number } | null>;
+  passthrough: (enabled: boolean) => void;
+  drag: (dx: number, dy: number) => void;
+  dragEnd: () => void;
+  openApp: () => void;
+  onStateChange: (cb: (state: string) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    island?: IslandBridge;
+    /** 冒烟测试钩子：桌面壳用 executeJavaScript 切状态 */
+    __daymindIslandGo?: (state: string) => void;
+  }
+}
+
 function readLock(): boolean {
   try {
     return localStorage.getItem(LOCK_KEY) === '1';
@@ -72,7 +90,7 @@ function clampOffset(value: number): number {
  * 与规格的一处有意偏差：岛体背景用实色 #0A0C10 而非 rgba(0,0,0,0.82)。
  * 规格面向桌面壁纸，而本组件浮在信息密集的 Web 应用上，透明会让底层按钮与文字透上来。
  */
-export default function DynamicIsland() {
+export default function DynamicIsland({ desktop = false }: { desktop?: boolean }) {
   const tasks = useAppStore((state) => state.tasks);
   const notifications = useAppStore((state) => state.notifications);
   const dismissNotification = useAppStore((state) => state.dismissNotification);
@@ -82,6 +100,8 @@ export default function DynamicIsland() {
   const focus = useAppStore((state) => state.focus);
   const startFocus = useAppStore((state) => state.startFocus);
   const stopFocus = useAppStore((state) => state.stopFocus);
+  const account = useAppStore((state) => state.account);
+  const ready = useAppStore((state) => state.ready);
 
   const [state, setState] = useState<IslandState>('idle');
   const [locked, setLocked] = useState(false);
@@ -100,7 +120,7 @@ export default function DynamicIsland() {
   const islandRef = useRef<HTMLElement | null>(null);
   const enterTimer = useRef<number | null>(null);
   const leaveTimer = useRef<number | null>(null);
-  const dragRef = useRef<{ startX: number; baseOffset: number; moved: boolean } | null>(null);
+  const dragRef = useRef<{ startX: number; baseOffset: number; moved: boolean; lastX: number; lastY: number } | null>(null);
   /** 记住上次打开到的层级：收起后再点，直接回到面板而不是重新从展开开始 */
   const lastOpenRef = useRef<IslandState>('expanded');
 
@@ -127,6 +147,77 @@ export default function DynamicIsland() {
     },
     [locked],
   );
+
+  // ── 桌面壳模式（Electron 悬浮窗）──────────────────────────────────
+  const authedForWindow = ready ? account !== null : null;
+
+  // 未登录时强制回到 idle，保证「登录」按钮始终可见可点（渲染期调整）
+  if (desktop && authedForWindow === false && state !== 'idle') {
+    setState('idle');
+  }
+
+  // 状态变化 → 主进程按状态表调整真实窗口尺寸；idle 时鼠标穿透
+  useEffect(() => {
+    if (!desktop) return;
+    window.island?.resize(state);
+    window.island?.passthrough(state === 'idle' && authedForWindow !== false);
+  }, [desktop, state, authedForWindow]);
+
+  // 桌面壳里没有 AppShell，由岛自行拉取快照并轮询
+  useEffect(() => {
+    if (!desktop) return;
+    const kick = window.setTimeout(() => void useAppStore.getState().bootstrap(), 0);
+    const interval = window.setInterval(() => void useAppStore.getState().bootstrap(), 30_000);
+    return () => {
+      window.clearTimeout(kick);
+      window.clearInterval(interval);
+    };
+  }, [desktop]);
+
+  // 穿透态收不到 pointerenter，只能靠 forward 过来的 mousemove 唤醒悬停
+  useEffect(() => {
+    if (!desktop) return;
+    const onMove = () => {
+      if (state !== 'idle' || locked || enterTimer.current) return;
+      enterTimer.current = window.setTimeout(() => {
+        enterTimer.current = null;
+        go('hover');
+      }, ISLAND_STATES.idle.enterDelay || 120);
+    };
+    const onLeave = () => {
+      if (state !== 'hover') return;
+      if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
+      leaveTimer.current = window.setTimeout(() => go('idle'), ISLAND_STATES.hover.leaveDelay);
+    };
+    window.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseleave', onLeave);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseleave', onLeave);
+    };
+  }, [desktop, state, locked, go]);
+
+  // 主进程在显示器/缩放变化时要求回到 idle
+  useEffect(() => {
+    if (!desktop) return;
+    const off = window.island?.onStateChange((next) => {
+      if (next === 'idle') go('idle');
+    });
+    return () => off?.();
+  }, [desktop, go]);
+
+  // 冒烟钩子：桌面壳用 executeJavaScript 切状态截图
+  useEffect(() => {
+    if (!desktop) return;
+    window.__daymindIslandGo = (next) => {
+      if (next === 'idle' || next === 'hover' || next === 'expanded' || next === 'panel') {
+        go(next);
+      }
+    };
+    return () => {
+      delete window.__daymindIslandGo;
+    };
+  }, [desktop, go]);
 
   const handlePointerEnter = () => {
     if (locked || dragging) return;
@@ -212,11 +303,17 @@ export default function DynamicIsland() {
     return () => window.clearTimeout(timer);
   }, [state, loadHabits]);
 
-  // 拖拽：只动水平方向，结束后持久化位置
+  // 拖拽：页面内版本只动水平方向并记忆位置；桌面壳里拖的是真实窗口
   const handlePointerDown = (event: React.PointerEvent) => {
     const target = event.target as HTMLElement;
     if (target.closest('button, input, textarea')) return;
-    dragRef.current = { startX: event.clientX, baseOffset: offsetX, moved: false };
+    dragRef.current = {
+      startX: event.clientX,
+      baseOffset: offsetX,
+      moved: false,
+      lastX: event.clientX,
+      lastY: event.clientY,
+    };
     setDragging(true);
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
   };
@@ -224,6 +321,17 @@ export default function DynamicIsland() {
   const handlePointerMove = (event: React.PointerEvent) => {
     const drag = dragRef.current;
     if (!drag) return;
+    if (desktop) {
+      const dx = event.clientX - drag.lastX;
+      const dy = event.clientY - drag.lastY;
+      if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+      if (drag.moved) {
+        window.island?.drag(dx, dy);
+        drag.lastX = event.clientX;
+        drag.lastY = event.clientY;
+      }
+      return;
+    }
     const delta = event.clientX - drag.startX;
     if (Math.abs(delta) > 3) drag.moved = true;
     setOffsetX(clampOffset(drag.baseOffset + delta));
@@ -250,6 +358,11 @@ export default function DynamicIsland() {
       if (state === 'idle' || state === 'hover') {
         go(notifications.length > 0 ? 'panel' : lastOpenRef.current);
       }
+      return;
+    }
+
+    if (desktop) {
+      window.island?.dragEnd();
       return;
     }
 
@@ -387,12 +500,22 @@ export default function DynamicIsland() {
   const weekDone = weekBars.reduce((sum, bar) => sum + bar.done, 0);
   const weekTotal = weekBars.reduce((sum, bar) => sum + bar.total, 0);
 
+  // 桌面壳未登录时只显示登录条，其余内容隐藏
+  const showContent = !desktop || !ready || account !== null;
+
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 top-0 z-50 hidden justify-center md:flex"
+      className={
+        desktop
+          ? 'fixed inset-0 flex justify-center'
+          : 'pointer-events-none fixed inset-x-0 top-0 z-50 hidden justify-center md:flex'
+      }
       aria-live="polite"
     >
-      <div className="relative w-full" style={{ height: ISLAND_STATES.panel.height + 16 }}>
+      <div
+        className="relative h-full w-full"
+        style={desktop ? undefined : { height: ISLAND_STATES.panel.height + 16 }}
+      >
         <section
           ref={islandRef}
           data-testid="dynamic-island"
@@ -416,10 +539,14 @@ export default function DynamicIsland() {
             width: meta.width,
             height: meta.height,
             borderRadius: state === 'idle' ? 21 : 24,
-            transform: `translateX(calc(-50% + ${offsetX}px))`,
+            transform: desktop ? 'translateX(-50%)' : `translateX(calc(-50% + ${offsetX}px))`,
             transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
           }}
-          className={`pointer-events-auto absolute left-1/2 top-2 flex origin-top flex-col overflow-hidden bg-[#0A0C10] text-white outline-none select-none transition-[width,height,border-radius,box-shadow] duration-[420ms] motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-blue-400/70 ${
+          className={`pointer-events-auto absolute left-1/2 ${desktop ? 'top-3' : 'top-2'} flex origin-top flex-col overflow-hidden bg-[#0A0C10] text-white outline-none select-none ${
+            desktop
+              ? ''
+              : 'transition-[width,height,border-radius,box-shadow] duration-[420ms] motion-reduce:transition-none'
+          } focus-visible:ring-2 focus-visible:ring-blue-400/70 ${
             dragging ? 'cursor-grabbing' : 'cursor-pointer'
           } ${
             state === 'expanded' || state === 'panel'
@@ -427,7 +554,24 @@ export default function DynamicIsland() {
               : 'shadow-none'
           }`}
         >
-          {state === 'idle' && (
+          {desktop && ready && !account && (
+            <div className="flex h-full items-center gap-2 px-4">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
+              <span className="truncate text-[13px] font-semibold">未登录 DayMind</span>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  window.island?.openApp();
+                }}
+                className="ml-auto shrink-0 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-slate-900"
+              >
+                登录
+              </button>
+            </div>
+          )}
+
+          {showContent && state === 'idle' && (
             <div className="flex h-full items-center gap-2 px-4 animate-in fade-in duration-150">
               <span
                 className={`h-2 w-2 shrink-0 rounded-full ${
@@ -445,7 +589,7 @@ export default function DynamicIsland() {
             </div>
           )}
 
-          {state === 'hover' && (
+          {showContent && state === 'hover' && (
             <div className="flex h-full items-center gap-3 px-4 animate-in fade-in slide-in-from-top-1 duration-150">
               <div className="flex min-w-0 flex-col">
                 <span className="truncate text-[13px] font-semibold">{headline}</span>
@@ -468,7 +612,7 @@ export default function DynamicIsland() {
             </div>
           )}
 
-          {state === 'expanded' && (
+          {showContent && state === 'expanded' && (
             <div className="flex h-full gap-4 px-5 py-3 animate-in fade-in slide-in-from-top-1 duration-150">
               <div className="flex min-w-0 flex-1 flex-col justify-center">
                 <span className="text-[10px] font-bold tracking-wide text-white/45">
@@ -562,7 +706,7 @@ export default function DynamicIsland() {
             </div>
           )}
 
-          {state === 'panel' && (
+          {showContent && state === 'panel' && (
             <div className="flex h-full flex-col animate-in fade-in duration-150">
               <div className="flex items-center justify-between px-5 pt-3 pb-2">
                 <div className="flex items-baseline gap-2">
@@ -805,6 +949,10 @@ export default function DynamicIsland() {
                       event.stopPropagation();
                       setActiveView('today');
                       setState('idle');
+                      if (desktop) {
+                        window.island?.openApp();
+                        return;
+                      }
                       window.setTimeout(() => window.dispatchEvent(new Event('daymind:focus-chat')), 60);
                     }}
                     className="flex items-center gap-1 rounded-full border border-white/20 px-3 py-1.5 text-[11px] font-semibold text-white/80 hover:bg-white/10"
@@ -817,6 +965,7 @@ export default function DynamicIsland() {
                       event.stopPropagation();
                       setActiveView('today');
                       setState('idle');
+                      if (desktop) window.island?.openApp();
                     }}
                     className="rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-slate-900 hover:bg-white/90"
                   >

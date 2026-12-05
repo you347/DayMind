@@ -8,7 +8,6 @@ import RightPanel from './RightPanel';
 import Sidebar, { NAV_ITEMS } from './Sidebar';
 import TaskEditor from './TaskEditor';
 import ReminderWatcher from './ReminderWatcher';
-import DynamicIsland from './DynamicIsland';
 import CommandPalette from './CommandPalette';
 import ViewSkeleton from './ViewSkeleton';
 import { useAppStore } from '../store/useAppStore';
@@ -240,7 +239,6 @@ export default function AppShell() {
       <TaskEditor />
       <ReminderWatcher />
       <FocusTimer />
-      <DynamicIsland />
       <CommandPalette />
     </div>
   );

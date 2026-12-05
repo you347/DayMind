@@ -8,7 +8,7 @@ import {
 } from './support/accounts';
 
 test.describe('灵动岛', () => {
-  test('展开 → 面板 → Esc 逐级收起，且不阻塞头部按钮', async ({ page, request }) => {
+  test('展开 → 面板 → Esc 逐级收起', async ({ page, request }) => {
     const email = uniqueEmail('island');
     await registerAccount(request, {
       email,
@@ -16,6 +16,8 @@ test.describe('灵动岛', () => {
       password: DEFAULT_PASSWORD,
     });
     await loginViaUI(page, email, DEFAULT_PASSWORD);
+    // 岛只存在于桌面壳页面，应用内不再渲染
+    await page.goto('/island');
 
     const island = page.getByTestId('dynamic-island');
     await expect(island).toBeVisible();
@@ -74,10 +76,6 @@ test.describe('灵动岛', () => {
     await expect
       .poll(async () => Math.round((await island.boundingBox())?.width ?? 0))
       .toBe(260);
-
-    // 岛悬浮时头部「新建任务」仍可点击（证明没有吃掉整屏事件）
-    await page.getByRole('button', { name: '新建任务' }).click();
-    await expect(page.getByRole('dialog')).toBeVisible();
   });
 
   test('Bearer Key 创建通知后灵动岛展示并可标记已读', async ({ page, request }) => {
@@ -114,7 +112,7 @@ test.describe('灵动岛', () => {
       expect(createdBody.ok).toBe(true);
       expect(createdBody.data.title).toBe('任务回顾：E2E 验证');
 
-      await page.reload();
+      await page.goto('/island');
       const island = page.getByTestId('dynamic-island');
       await expect(island).toContainText('任务回顾：E2E 验证');
       await island.click();

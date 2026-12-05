@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import IslandWindow from './IslandWindow';
+import DynamicIsland from '../components/DynamicIsland';
 
 export const metadata: Metadata = {
   title: 'DayMind 灵动岛',
@@ -13,7 +13,7 @@ export default function IslandPage() {
   return (
     <>
       <style>{`html,body{background:transparent!important;overflow:hidden;margin:0;}`}</style>
-      <IslandWindow />
+      <DynamicIsland desktop />
     </>
   );
 }
