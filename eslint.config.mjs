@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // MCP server 自带独立依赖目录，不能进根 ESLint 扫描
+    "mcp/node_modules/**",
     // Playwright 产物（HTML 报告里是打包后的 JS，会刷出上千条无意义告警）
     "playwright-report/**",
     "test-results/**",

@@ -15,13 +15,35 @@ import type { AuthUser } from './session';
 export const API_KEY_PREFIX = 'dmak_';
 export const MAX_ACTIVE_API_KEYS = 5;
 
+/**
+ * Key 的能力边界：
+ * - read：只能读，适合只做展示/汇总的 agent；
+ * - write（默认）：读写业务数据，但不能导出全量数据、不能管理 Key；
+ * - admin：额外允许导出。任何 Bearer Key 都不允许签发/吊销 Key（防提权）。
+ */
+export const API_KEY_SCOPES = ['read', 'write', 'admin'] as const;
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
+
+/** 库里的值可能是手工写入的脏数据，统一收敛到合法枚举 */
+export function normalizeScope(value: unknown): ApiKeyScope {
+  return value === 'read' || value === 'admin' ? value : 'write';
+}
+
 export interface ApiKeySummary {
   id: string;
   name: string;
   prefix: string;
+  scope: ApiKeyScope;
   createdAt: Date;
   lastUsedAt: Date | null;
   revokedAt: Date | null;
+}
+
+/** Bearer 鉴权结果：用户身份 + 这把 key 被授予的能力 */
+export interface ApiKeyIdentity {
+  user: AuthUser;
+  scope: ApiKeyScope;
+  keyId: string;
 }
 
 export function hashApiKey(token: string): string {
@@ -45,6 +67,7 @@ function generateToken(): { token: string; tokenHash: string; prefix: string } {
 export async function createApiKey(
   userId: string,
   name: string,
+  scope: ApiKeyScope = 'write',
 ): Promise<{ token: string; record: ApiKeySummary }> {
   const active = await prisma.apiKey.count({ where: { userId, revokedAt: null } });
   if (active >= MAX_ACTIVE_API_KEYS) {
@@ -53,7 +76,7 @@ export async function createApiKey(
 
   const { token, tokenHash, prefix } = generateToken();
   const record = await prisma.apiKey.create({
-    data: { userId, name, tokenHash, prefix },
+    data: { userId, name, tokenHash, prefix, scope },
   });
 
   return {
@@ -62,6 +85,7 @@ export async function createApiKey(
       id: record.id,
       name: record.name,
       prefix: record.prefix,
+      scope: normalizeScope(record.scope),
       createdAt: record.createdAt,
       lastUsedAt: record.lastUsedAt,
       revokedAt: record.revokedAt,
@@ -78,6 +102,7 @@ export async function listApiKeys(userId: string): Promise<ApiKeySummary[]> {
     id: row.id,
     name: row.name,
     prefix: row.prefix,
+    scope: normalizeScope(row.scope),
     createdAt: row.createdAt,
     lastUsedAt: row.lastUsedAt,
     revokedAt: row.revokedAt,
@@ -96,7 +121,7 @@ export async function revokeApiKey(userId: string, id: string): Promise<boolean>
  * 解析 Bearer 令牌：不存在、已吊销统一返回 null（不区分原因，防探测）。
  * 命中后异步更新 lastUsedAt，失败不影响本次请求。
  */
-export async function resolveApiKeyUser(token: string): Promise<AuthUser | null> {
+export async function resolveApiKeyUser(token: string): Promise<ApiKeyIdentity | null> {
   if (!isApiKeyToken(token)) return null;
 
   const record = await prisma.apiKey.findUnique({
@@ -110,10 +135,14 @@ export async function resolveApiKeyUser(token: string): Promise<AuthUser | null>
     .catch(() => undefined);
 
   return {
-    id: record.user.id,
-    username: record.user.username,
-    email: record.user.email,
-    displayName: record.user.displayName,
-    emailVerified: record.user.emailVerified,
+    user: {
+      id: record.user.id,
+      username: record.user.username,
+      email: record.user.email,
+      displayName: record.user.displayName,
+      emailVerified: record.user.emailVerified,
+    },
+    scope: normalizeScope(record.scope),
+    keyId: record.id,
   };
 }

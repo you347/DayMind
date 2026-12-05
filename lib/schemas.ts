@@ -6,6 +6,21 @@ export const moodSchema = z.enum(MOODS);
 export const taskColorSchema = z.enum(['blue', 'purple', 'slate']);
 export const taskPrioritySchema = z.enum(['low', 'medium', 'high']);
 export const repeatRuleSchema = z.enum(['none', 'daily', 'weekdays', 'weekly']);
+export const notificationLevelSchema = z.enum(['info', 'success', 'warning']);
+
+/** 外部智能体 -> POST /api/notifications */
+export const notificationCreateSchema = z.object({
+  title: z.string().trim().min(1, '通知标题不能为空').max(80),
+  body: z.string().trim().max(1000).default(''),
+  level: notificationLevelSchema.default('info'),
+  dedupeKey: z.string().trim().min(1).max(160).optional(),
+  expiresAt: z.string().datetime({ offset: true }).optional(),
+});
+
+/** PATCH /api/notifications/[id]：目前只支持标记已读 */
+export const notificationUpdateSchema = z.object({
+  read: z.literal(true),
+});
 
 /** 校验真实存在的日历日期，挡住 2026-02-31 / 2026-13-01 这类会被 Date 静默滚动的值 */
 export function isRealDateKey(value: string): boolean {
@@ -90,15 +105,24 @@ export const aiMetaSchema = z.object({
   energy: z.number().int().min(0).max(100),
 });
 
+/** 习惯页支持的图标与配色：AI 只能从这里选，避免出现无法渲染的值 */
+export const habitIconSchema = z.enum([
+  'Droplets',
+  'BookOpen',
+  'Dumbbell',
+  'Moon',
+  'Pill',
+  'PenLine',
+  'Apple',
+  'Bike',
+]);
+export const habitColorSchema = z.enum(['blue', 'purple', 'green', 'rose', 'slate']);
+
 /** AI 返回的单个新建习惯（与 habitCreateSchema 字段对齐，图标取习惯页支持的枚举） */
 export const aiHabitSchema = z.object({
   name: z.string().trim().min(1).max(30),
-  icon: z
-    .enum(['Droplets', 'BookOpen', 'Dumbbell', 'Moon', 'Pill', 'PenLine', 'Apple', 'Bike'])
-    .default('Droplets'),
-  color: z
-    .enum(['blue', 'purple', 'green', 'rose', 'slate'])
-    .default('blue'),
+  icon: habitIconSchema.default('Droplets'),
+  color: habitColorSchema.default('blue'),
 });
 
 export type AiHabit = z.infer<typeof aiHabitSchema>;
@@ -136,6 +160,38 @@ const optionalTextSchema = (max: number) =>
     .transform((value) => (value && value.length > 0 ? value : undefined))
     .optional();
 
+const optionalPrioritySchema = taskPrioritySchema
+  .nullish()
+  .transform((value) => value ?? undefined)
+  .optional();
+
+const optionalEstimatedMinutesSchema = z
+  .number()
+  .int()
+  .min(5)
+  .max(720)
+  .nullish()
+  .transform((value) => value ?? undefined)
+  .optional();
+
+const optionalHabitIconSchema = habitIconSchema
+  .nullish()
+  .transform((value) => value ?? undefined)
+  .optional();
+
+const optionalHabitColorSchema = habitColorSchema
+  .nullish()
+  .transform((value) => value ?? undefined)
+  .optional();
+
+/** 提醒时间：能解析就归一化，解析不了就丢弃——提醒是增强项，不该让整条指令失败 */
+const optionalReminderSchema = z
+  .unknown()
+  .optional()
+  .transform((value) =>
+    value === undefined || value === null ? undefined : (normalizeReminderAt(value) ?? undefined),
+  );
+
 /** AI 可执行的操作指令：服务端白名单执行，未知类型在 schema 层就被拒绝 */
 export const aiOpSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('complete_task'), target: opTargetSchema }),
@@ -147,14 +203,57 @@ export const aiOpSchema = z.discriminatedUnion('type', [
     time: optionalTimeSchema,
     title: optionalTextSchema(80),
     date: optionalDateSchema,
+    desc: optionalTextSchema(300),
+    priority: optionalPrioritySchema,
+    estimatedMinutes: optionalEstimatedMinutesSchema,
+    location: optionalTextSchema(60),
+    reminderAt: optionalReminderSchema,
   }),
   z.object({ type: z.literal('delete_task'), target: opTargetSchema }),
+  /** 一次性任务：补上「只加一条，不动当天其它安排」的缺口 */
+  z.object({
+    type: z.literal('create_task'),
+    title: z.string().trim().min(1).max(80),
+    time: normalizedTimeSchema,
+    /** 不传按今天处理；执行时会拒绝今天已过去的时间 */
+    date: optionalDateSchema,
+    desc: z
+      .string()
+      .max(300)
+      .nullish()
+      .transform((value) => value ?? ''),
+    priority: taskPrioritySchema
+      .nullish()
+      .transform((value) => value ?? 'medium')
+      .optional(),
+    estimatedMinutes: optionalEstimatedMinutesSchema,
+    location: optionalTextSchema(60),
+  }),
+  /** 给已有任务拆一条子任务 */
+  z.object({
+    type: z.literal('add_subtask'),
+    target: opTargetSchema,
+    title: z.string().trim().min(1).max(80),
+  }),
   z.object({
     type: z.literal('toggle_habit_check'),
     /** 按名称匹配（忽略大小写），比让模型记 habit id 更稳 */
     habit: z.string().trim().min(1).max(30),
     date: optionalDateSchema,
     checked: optionalBoolSchema,
+  }),
+  /** 改习惯本身（不是打卡）：改名、换图标、换配色 */
+  z.object({
+    type: z.literal('update_habit'),
+    /** 用于匹配现有习惯的名称 */
+    habit: z.string().trim().min(1).max(30),
+    name: optionalTextSchema(30),
+    icon: optionalHabitIconSchema,
+    color: optionalHabitColorSchema,
+  }),
+  z.object({
+    type: z.literal('delete_habit'),
+    habit: z.string().trim().min(1).max(30),
   }),
   z.object({
     type: z.literal('create_recurring_task'),
@@ -163,7 +262,13 @@ export const aiOpSchema = z.discriminatedUnion('type', [
     repeatRule: z.enum(['daily', 'weekdays', 'weekly']),
     desc: z.string().max(300).nullish().transform((value) => value ?? ''),
     startDate: optionalDateSchema,
-    estimatedMinutes: z.number().int().min(5).max(720).nullish().transform((v) => v ?? undefined),
+    estimatedMinutes: z
+      .number()
+      .int()
+      .min(5)
+      .max(720)
+      .nullish()
+      .transform((v) => v ?? undefined),
   }),
   z.object({
     type: z.literal('update_preferences'),
@@ -224,6 +329,12 @@ export const chatRequestSchema = z.object({
   stream: z.boolean().optional(),
   /** plan = 日常规划（默认）；review = 晚间复盘；weekly-review = 近 7 天洞察周报 */
   mode: z.enum(['plan', 'review', 'weekly-review']).optional(),
+  /** 临时指定模型配置；不传用用户默认 Provider，再回落到环境变量 */
+  providerId: z.string().trim().max(64).optional(),
+  /** always = 先返回待执行内容让人确认；auto = 直接落库（默认） */
+  confirm: z.enum(['auto', 'always']).optional(),
+  /** 确认执行时回传预览 id；命中服务端暂存后直接落库，不再调用模型 */
+  previewId: z.string().trim().max(64).optional(),
 });
 
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
@@ -239,6 +350,10 @@ const taskFieldsSchema = z.object({
   duration: z.string().max(40).optional(),
   location: z.string().max(60).optional(),
   reminderAt: localDateTimeSchema.nullable().optional(),
+  /** 固定时间（课程/会议）：一键重排时不移动 */
+  fixed: z.boolean().optional(),
+  /** 归属目标；显式 null 表示脱离目标 */
+  goalId: z.string().max(64).nullable().optional(),
 });
 
 /** 前端 -> /api/tasks 的创建请求 */
@@ -265,6 +380,12 @@ export const preferenceUpdateSchema = z
     reminderSound: z.boolean(),
     /** 天气城市；空字符串表示使用服务端 WEATHER_CITY */
     city: z.string().trim().max(40),
+    /** 浏览器定位纬度；null 表示清除 */
+    latitude: z.number().min(-90).max(90).nullable(),
+    /** 浏览器定位经度；null 表示清除 */
+    longitude: z.number().min(-180).max(180).nullable(),
+    /** AI 产出计划时是否先预览再落库 */
+    confirmBeforeApply: z.boolean(),
   })
   .partial();
 
@@ -279,9 +400,6 @@ export const focusSessionSchema = z.object({
   completed: z.boolean(),
 });
 
-/** 习惯卡片配色 */
-export const habitColorSchema = z.enum(['blue', 'purple', 'green', 'rose', 'slate']);
-
 /** 前端 -> /api/habits 的创建请求 */
 export const habitCreateSchema = z.object({
   name: z.string().trim().min(1, '习惯名不能为空').max(30),
@@ -289,12 +407,19 @@ export const habitCreateSchema = z.object({
   color: habitColorSchema.default('blue'),
 });
 
-/** PATCH /api/habits/[id] 允许的字段 */
-export const habitUpdateSchema = habitCreateSchema.partial();
+/** PATCH /api/habits/[id] 允许的字段
+ *  icon / color 重新声明为无默认值：partial() 不会去掉 default，
+ *  只改名字时会把图标和配色一起重置。 */
+export const habitUpdateSchema = habitCreateSchema.partial().extend({
+  icon: z.string().max(30).optional(),
+  color: habitColorSchema.optional(),
+});
 
 /** 前端 -> /api/keys 的创建请求（外部智能体接入凭证） */
 export const apiKeyCreateSchema = z.object({
   name: z.string().trim().min(1, '给这个 Key 起个名字').max(40, '名称最多 40 个字符'),
+  /** 不传默认 write：能做业务读写，但不能导出数据、不能管理凭证 */
+  scope: z.enum(['read', 'write', 'admin']).default('write'),
 });
 
 /** POST /api/habits/[id]/toggle 的请求体：切换某天打卡，checked 可指定目标状态 */
@@ -312,4 +437,105 @@ export const subtaskCreateSchema = z.object({
 export const subtaskUpdateSchema = z.object({
   title: z.string().trim().min(1, '子任务不能为空').max(80).optional(),
   completed: z.boolean().optional(),
+});
+
+// ───────────────────────────── V3 ─────────────────────────────
+
+/** 只校验是不是 http(s) URL；私网/协议/元数据地址的限制在 lib/ai/guard-url.ts */
+const httpUrlSchema = z
+  .string()
+  .trim()
+  .min(1, '模型地址不能为空')
+  .max(300)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'http:' || url.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, '模型地址必须是 http(s) URL');
+
+export const aiProviderKindSchema = z.enum(['local', 'cloud']);
+
+/** 新增模型配置；apiKey 只写不读，传空字符串表示清除 */
+export const aiProviderCreateSchema = z.object({
+  name: z.string().trim().min(1, '给这个模型配置起个名字').max(40),
+  kind: aiProviderKindSchema.default('cloud'),
+  baseUrl: httpUrlSchema,
+  apiKey: z.string().trim().max(300).optional(),
+  model: z.string().trim().min(1, '模型名不能为空').max(120),
+  isDefault: z.boolean().optional(),
+});
+
+/** PATCH /api/ai/providers/[id]：所有字段可选
+ *  kind 必须重新声明为无默认值：否则只改 isDefault 时会被填成 cloud，
+ *  进而拿 local 的 http 地址去跑 cloud 的 https 校验，误报 AI_PROVIDER_INVALID_URL。 */
+export const aiProviderUpdateSchema = aiProviderCreateSchema
+  .partial()
+  .extend({ kind: aiProviderKindSchema.optional() });
+
+/** 日记按日期 upsert：一天一条，可反复编辑 */
+export const journalUpsertSchema = z.object({
+  date: dateKeySchema,
+  content: z.string().max(5000, '日记最多 5000 字').default(''),
+  mood: moodSchema
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .optional(),
+  energy: z
+    .number()
+    .int()
+    .min(0)
+    .max(100)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .optional(),
+});
+
+export const goalStatusSchema = z.enum(['active', 'done', 'archived']);
+export const goalColorSchema = habitColorSchema;
+
+export const goalCreateSchema = z.object({
+  title: z.string().trim().min(1, '目标名称不能为空').max(60),
+  desc: z.string().max(300).default(''),
+  color: goalColorSchema.default('blue'),
+  targetDate: dateKeySchema
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .optional(),
+});
+
+/** PATCH /api/goals/[id]：color 必须去掉默认值，否则只改状态会把配色重置成 blue */
+export const goalUpdateSchema = goalCreateSchema.partial().extend({
+  color: goalColorSchema.optional(),
+  status: goalStatusSchema.optional(),
+});
+
+/** POST /api/tasks/reschedule：只允许调整一天的弹性任务 */
+export const rescheduleRequestSchema = z.object({
+  date: dateKeySchema,
+  /** 不传则读 preferences.energy */
+  energy: z.number().int().min(0).max(100).optional(),
+  dayStart: timeKeySchema.optional(),
+  dayEnd: timeKeySchema.optional(),
+});
+
+/** POST /api/calendar/import：文本直接传，前端读文件后塞进来 */
+export const icsImportSchema = z.object({
+  ics: z.string().min(1, '文件内容为空').max(512 * 1024, '文件超过 512KB'),
+  goalId: z.string().max(64).optional(),
+});
+
+/** POST /api/inbox/[token]：无会话写入只需标题 */
+export const inboxCaptureSchema = z.object({
+  title: z.string().trim().min(1, '写一句话再提交').max(80),
+  date: dateKeySchema.optional(),
+  time: timeKeySchema.optional(),
+});
+
+/** POST /api/templates/apply */
+export const templateApplySchema = z.object({
+  id: z.string().trim().min(1).max(40),
+  startDate: dateKeySchema.optional(),
 });

@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'AI 驱动的个人日程与习惯助手：规划任务、番茄专注、习惯打卡与数据洞察。',
     start_url: '/',
     display: 'standalone',
-    background_color: '#F4F7FB',
-    theme_color: '#3B82F6',
+    background_color: '#eef2fb',
+    theme_color: '#4f46e5',
     lang: 'zh-CN',
     icons: [
       { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

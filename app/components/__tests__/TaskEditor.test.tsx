@@ -19,6 +19,9 @@ vi.mock('../../../lib/api', () => ({
   requestState: vi.fn(),
   logoutAccount: vi.fn(),
   patchPreferences: vi.fn(),
+  // 任务编辑器内嵌 GoalPicker，挂载时会拉一次目标列表
+  fetchGoals: vi.fn().mockResolvedValue({ goals: [] }),
+  createGoal: vi.fn(),
 }));
 
 const existingTask: TaskData = {

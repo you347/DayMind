@@ -1,7 +1,19 @@
 'use client';
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
-import { createApiKey, fetchApiKeys, revokeApiKey, type ApiKeyRecord } from '../../lib/api';
+import { createApiKey, fetchApiKeys, revokeApiKey, type ApiKeyRecord, type ApiKeyScope } from '../../lib/api';
+
+const SCOPE_LABEL: Record<ApiKeyScope, string> = {
+  read: '只读',
+  write: '读写',
+  admin: '读写+导出',
+};
+
+const SCOPE_HINT: Record<ApiKeyScope, string> = {
+  read: '只能读取任务/习惯/专注数据，任何写操作都会被拒绝',
+  write: '可读写业务数据；不能导出全量数据，也不能创建或吊销 Key',
+  admin: '在读写之外允许导出全量数据；仍然不能创建或吊销 Key',
+};
 
 function formatDate(value: string | null): string {
   if (!value) return '从未使用';
@@ -16,6 +28,7 @@ function formatDate(value: string | null): string {
 export default function ApiKeySection() {
   const [keys, setKeys] = useState<ApiKeyRecord[]>([]);
   const [name, setName] = useState('');
+  const [scope, setScope] = useState<ApiKeyScope>('write');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
@@ -44,7 +57,7 @@ export default function ApiKeySection() {
     setCreating(true);
     setError(null);
     try {
-      const data = await createApiKey(trimmed);
+      const data = await createApiKey(trimmed, scope);
       setKeys((prev) => [data.key, ...prev]);
       setNewToken(data.token);
       setCopied(false);
@@ -129,6 +142,18 @@ export default function ApiKeySection() {
           maxLength={40}
           className="flex-1 min-w-0 bg-white/70 border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-300"
         />
+        <select
+          value={scope}
+          onChange={(event) => setScope(event.target.value as ApiKeyScope)}
+          aria-label="API Key 权限范围"
+          className="shrink-0 bg-white/70 border border-slate-200 rounded-xl px-2 py-2 text-xs text-slate-600 outline-none focus:border-emerald-300"
+        >
+          {(Object.keys(SCOPE_LABEL) as ApiKeyScope[]).map((value) => (
+            <option key={value} value={value}>
+              {SCOPE_LABEL[value]}
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           onClick={() => void handleCreate()}
@@ -138,6 +163,7 @@ export default function ApiKeySection() {
           <Plus size={14} /> {creating ? '创建中…' : '创建 Key'}
         </button>
       </div>
+      <p className="text-[11px] text-slate-400 leading-relaxed">{SCOPE_HINT[scope]}</p>
       {active.length >= 5 && (
         <p className="text-xs text-amber-600">最多 5 把活跃 Key，请先吊销不用的。</p>
       )}
@@ -159,6 +185,9 @@ export default function ApiKeySection() {
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-slate-600 truncate">
                   {key.name}
+                  <span className="ml-2 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                    {SCOPE_LABEL[key.scope] ?? key.scope}
+                  </span>
                   {key.revokedAt && (
                     <span className="ml-2 text-[10px] font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
                       已吊销

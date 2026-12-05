@@ -1,13 +1,43 @@
 import { z } from 'zod';
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '0.0.0.0']);
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0']);
+
+/**
+ * RFC1918 私有网段与链路本地地址。
+ * 局域网里跑的 llama.cpp / Ollama 与 127.0.0.1 等价：同样不需要 API Key，
+ * 也同样受 CPU 推理慢的影响，应当走放宽后的超时。
+ */
+function isPrivateHost(hostname: string): boolean {
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+
+  const v4 = hostname.match(/^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (v4) {
+    const second = Number(v4[1]);
+    return second >= 16 && second <= 31;
+  }
+
+  const host = hostname.toLowerCase();
+  // IPv6 唯一本地地址 fc00::/7、链路本地 fe80::/10
+  if (/^f[cd][0-9a-f]{0,2}:/.test(host)) return true;
+  if (/^fe[89ab][0-9a-f]?:/.test(host)) return true;
+  return false;
+}
+
+/** URL.hostname 对 IPv6 会返回带方括号的形式（[::1]），比较前统一剥掉 */
+function bareHostname(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^\[|\]$/g, '');
+  } catch {
+    return null;
+  }
+}
 
 export function isLocalUrl(url: string): boolean {
-  try {
-    return LOCAL_HOSTS.has(new URL(url).hostname);
-  } catch {
-    return false;
-  }
+  const host = bareHostname(url);
+  if (host === null) return false;
+  return LOCAL_HOSTS.has(host) || host === '::1' || isPrivateHost(host);
 }
 
 const envSchema = z
@@ -23,9 +53,9 @@ const envSchema = z
           return false;
         }
       }, 'AI_API_URL 必须是合法的 URL'),
-    /** 本地 Ollama 可以不填；云端服务必须填写 */
+    /** 本地 / 局域网模型服务可以不填；云端服务必须填写 */
     AI_API_KEY: z.string().optional().default(''),
-    AI_MODEL: z.string().min(1).default('qwen2.5:7b'),
+    AI_MODEL: z.string().min(1).default('qwen2.5-7b'),
   })
   .superRefine((env, ctx) => {
     if (!env.AI_API_KEY && !isLocalUrl(env.AI_API_URL)) {

@@ -45,13 +45,13 @@ export default function RightPanel() {
           <div className="flex items-center justify-between gap-4">
             <div className="relative w-24 h-24 shrink-0">
               <svg viewBox="0 0 120 120" className="w-24 h-24 -rotate-90" aria-hidden="true">
-                <circle cx="60" cy="60" r={RING_RADIUS} fill="none" stroke="#E8EDF5" strokeWidth="10" />
+                <circle cx="60" cy="60" r={RING_RADIUS} fill="none" stroke="var(--line)" strokeWidth="10" />
                 <circle
                   cx="60"
                   cy="60"
                   r={RING_RADIUS}
                   fill="none"
-                  stroke="#3B82F6"
+                  stroke="var(--accent)"
                   strokeWidth="10"
                   strokeLinecap="round"
                   strokeDasharray={RING_CIRC}
@@ -60,7 +60,7 @@ export default function RightPanel() {
                 />
               </svg>
               <div className="absolute inset-0 flex items-center justify-center">
-                <span className="text-xl font-extrabold text-blue-900">
+                <span className="text-xl font-extrabold text-[var(--ink-strong)]">
                   {energy}
                   <span className="text-xs font-bold text-slate-400">%</span>
                 </span>
@@ -152,7 +152,7 @@ export default function RightPanel() {
           <div className="space-y-6 overflow-y-auto scrollbar-hide">
             <div>
               <span className="text-xs font-bold text-blue-500">{selectedTask.time}</span>
-              <h2 className="text-2xl font-bold text-blue-900 mt-1">{selectedTask.title}</h2>
+              <h2 className="text-2xl font-bold text-[var(--ink-strong)] mt-1">{selectedTask.title}</h2>
               <p className="text-slate-500 mt-2">{selectedTask.desc}</p>
             </div>
             <dl className="space-y-3 text-sm">

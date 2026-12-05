@@ -5,6 +5,7 @@ import { useAppStore } from '../store/useAppStore';
 import { todayKey } from '../../lib/date';
 import { REPEAT_LABEL, REPEAT_RULES, RepeatRule } from '../../lib/repeat';
 import { TaskData, TaskDraft, TaskPriority } from '../types';
+import GoalPicker from './GoalPicker';
 
 const inputClass =
   'w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors';
@@ -48,6 +49,7 @@ function TaskEditorForm({ task, defaultDate }: { task?: TaskData; defaultDate: s
           location: task.location,
           reminderAt: task.reminderAt ?? null,
           repeatRule: task.repeatRule ?? 'none',
+          goalId: task.goalId ?? null,
         }
       : {
           title: '',
@@ -60,6 +62,7 @@ function TaskEditorForm({ task, defaultDate }: { task?: TaskData; defaultDate: s
           location: '',
           reminderAt: null,
           repeatRule: 'none',
+          goalId: null,
         },
   );
   const [error, setError] = useState<string | null>(null);
@@ -211,7 +214,7 @@ function TaskEditorForm({ task, defaultDate }: { task?: TaskData; defaultDate: s
         className="w-full max-w-lg max-h-[90vh] overflow-y-auto scrollbar-hide bg-white rounded-[32px] shadow-2xl p-6 animate-in zoom-in-95 duration-200"
       >
         <div className="flex items-center justify-between mb-6">
-          <h3 id="task-editor-title" className="text-lg font-bold text-[#1E3A8A]">
+          <h3 id="task-editor-title" className="text-lg font-bold text-[var(--ink-strong)]">
             {task ? '编辑任务' : '新建任务'}
           </h3>
           <button
@@ -288,6 +291,17 @@ function TaskEditorForm({ task, defaultDate }: { task?: TaskData; defaultDate: s
                 className={`${inputClass} mt-1.5`}
               />
             </label>
+          </div>
+
+          <div>
+            <span className="text-xs font-bold text-slate-500">归属目标（可选）</span>
+            <div className="mt-1.5">
+              <GoalPicker
+                value={draft.goalId ?? null}
+                onChange={(goalId) => patch({ goalId })}
+                disabled={saving}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

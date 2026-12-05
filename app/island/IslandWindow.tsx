@@ -1,8 +1,9 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronRight, ExternalLink, Plus } from 'lucide-react';
+import { BellRing, Check, ChevronRight, ExternalLink, Plus } from 'lucide-react';
+import { dismissNotification } from '../../lib/api';
 import { todayKey } from '../../lib/date';
-import type { HabitData, TaskData } from '../../app/types';
+import type { HabitData, NotificationData, TaskData } from '../../app/types';
 import {
   type IslandState,
   countPending,
@@ -64,6 +65,7 @@ export default function IslandWindow() {
   const [state, setState] = useState<IslandState>('idle');
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [tasks, setTasks] = useState<TaskData[]>([]);
+  const [notifications, setNotifications] = useState<NotificationData[]>([]);
   const [habits, setHabits] = useState<HabitData[]>([]);
   const [now, setNow] = useState<Date>(() => new Date());
   const [draft, setDraft] = useState('');
@@ -88,10 +90,11 @@ export default function IslandWindow() {
   const load = useCallback(async () => {
     try {
       const [statePayload, habitRows] = await Promise.all([
-        call<{ tasks: TaskData[] }>('/api/state'),
+        call<{ tasks: TaskData[]; notifications: NotificationData[] }>('/api/state'),
         call<HabitData[]>('/api/habits'),
       ]);
       setTasks(statePayload.tasks ?? []);
+      setNotifications(statePayload.notifications ?? []);
       setHabits(habitRows ?? []);
       setAuthed(true);
     } catch (cause) {
@@ -175,17 +178,22 @@ export default function IslandWindow() {
   const pending = countPending(todayTasks);
   const weekKeys = useMemo(() => recentKeys(today, 7), [today]);
   const weekBars = useMemo(() => weekCompletion(tasks, weekKeys), [tasks, weekKeys]);
+  const notification = notifications[0] ?? null;
 
-  const headline = nextTask
-    ? `${nextTask.time} ${nextTask.title}`
-    : pending > 0
-      ? `还有 ${pending} 项待完成`
-      : todayTasks.length > 0
-        ? '今天全部完成'
-        : '今天还没有安排';
-  const secondary = nextTask
-    ? formatCountdown(timeToMinutes(nextTask.time) - nowMinutes)
-    : `${progress.done}/${progress.total}`;
+  const headline = notification
+    ? notification.title
+    : nextTask
+      ? `${nextTask.time} ${nextTask.title}`
+      : pending > 0
+        ? `还有 ${pending} 项待完成`
+        : todayTasks.length > 0
+          ? '今天全部完成'
+          : '今天还没有安排';
+  const secondary = notification
+    ? 'Verbot 提醒'
+    : nextTask
+      ? formatCountdown(timeToMinutes(nextTask.time) - nowMinutes)
+      : `${progress.done}/${progress.total}`;
 
   const handleEnter = () => {
     if (state !== 'idle') return;
@@ -298,6 +306,21 @@ export default function IslandWindow() {
     }
   };
 
+  const handleDismissNotification = async () => {
+    if (!notification || busy) return;
+    const previous = notifications;
+    setNotifications((rows) => rows.filter((item) => item.id !== notification.id));
+    setBusy(true);
+    try {
+      await dismissNotification(notification.id);
+    } catch (cause) {
+      setNotifications(previous);
+      setError(cause instanceof Error ? cause.message : '关闭提醒失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDragStart = (event: React.PointerEvent) => {
     const target = event.target as HTMLElement;
     if (target.closest('button, input')) return;
@@ -326,7 +349,9 @@ export default function IslandWindow() {
       window.island?.dragEnd();
       return;
     }
-    if (state === 'idle' || state === 'hover') go(lastOpenRef.current);
+    if (state === 'idle' || state === 'hover') {
+      go(notification ? 'panel' : lastOpenRef.current);
+    }
   };
 
   return (
@@ -342,7 +367,9 @@ export default function IslandWindow() {
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
-            if (state === 'idle' || state === 'hover') go(lastOpenRef.current);
+            if (state === 'idle' || state === 'hover') {
+      go(notification ? 'panel' : lastOpenRef.current);
+    }
           }
         }}
         tabIndex={0}
@@ -372,7 +399,7 @@ export default function IslandWindow() {
           <div className="flex h-full items-center gap-2 px-4">
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${
-                nextTask ? 'bg-emerald-400' : 'bg-blue-400'
+                notification ? 'bg-amber-400 animate-pulse' : nextTask ? 'bg-emerald-400' : 'bg-blue-400'
               }`}
             />
             <span className="truncate text-[13px] font-semibold">{headline}</span>
@@ -384,8 +411,8 @@ export default function IslandWindow() {
           <div className="flex h-full items-center gap-3 px-4">
             <div className="flex min-w-0 flex-col">
               <span className="truncate text-[13px] font-semibold">{headline}</span>
-              <span className="text-[10px] text-white/55">
-                今日 {progress.done}/{progress.total} · {progress.percent}%
+              <span className="max-w-[300px] truncate text-[10px] text-white/55">
+                {notification?.body ?? `今日 ${progress.done}/${progress.total} · ${progress.percent}%`}
               </span>
             </div>
             <div className="ml-auto flex items-center gap-2">
@@ -400,12 +427,17 @@ export default function IslandWindow() {
         {authed !== false && state === 'expanded' && (
           <div className="flex h-full items-center gap-4 px-5">
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="text-[10px] font-bold tracking-wide text-white/45">接下来</span>
-              <span className="mt-1 truncate text-[15px] font-bold">{nextTask?.title ?? headline}</span>
+              <span className="text-[10px] font-bold tracking-wide text-white/45">
+                {notification ? 'Verbot 提醒' : '接下来'}
+              </span>
+              <span className="mt-1 truncate text-[15px] font-bold">
+                {notification?.title ?? nextTask?.title ?? headline}
+              </span>
               <span className="mt-0.5 truncate text-[11px] text-white/55">
-                {nextTask
-                  ? `${nextTask.time} · ${formatCountdown(timeToMinutes(nextTask.time) - nowMinutes)}`
-                  : `${progress.done}/${progress.total} 已完成`}
+                {notification?.body ??
+                  (nextTask
+                    ? `${nextTask.time} · ${formatCountdown(timeToMinutes(nextTask.time) - nowMinutes)}`
+                    : `${progress.done}/${progress.total} 已完成`)}
               </span>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-2">
@@ -446,6 +478,29 @@ export default function IslandWindow() {
                 </button>
               </div>
             </div>
+
+            {notification && (
+              <div className="mx-4 mb-1 flex items-start gap-2 rounded-lg border border-amber-300/20 bg-amber-300/10 px-2.5 py-1.5">
+                <BellRing size={13} className="mt-0.5 shrink-0 text-amber-300" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[10px] font-bold text-amber-100">{notification.title}</p>
+                  <p className="mt-0.5 line-clamp-2 text-[9px] leading-relaxed text-white/65">
+                    {notification.body}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void handleDismissNotification();
+                  }}
+                  disabled={busy}
+                  className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold text-white/80 hover:bg-white/20 disabled:opacity-50"
+                >
+                  知道了
+                </button>
+              </div>
+            )}
 
             <div className="grid min-h-0 flex-1 grid-cols-[1.15fr_0.85fr] gap-3 px-4">
               <div className="flex min-h-0 flex-col">

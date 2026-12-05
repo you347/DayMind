@@ -11,8 +11,12 @@ export async function POST(request: Request): Promise<NextResponse> {
   const blocked = guardWrite(request);
   if (blocked) return blocked;
 
-  const auth = await requireUser();
+  const auth = await requireUser({ admin: true });
   if (!auth.user) return auth.response;
+  // 账号安全操作只接受浏览器会话：Key 一旦泄露，不能顺手改掉密码把主人锁在门外
+  if (auth.viaApiKey) {
+    return fail(403, 'KEY_SCOPE_FORBIDDEN', 'API Key 不能执行账号安全操作，请用浏览器登录');
+  }
 
   const rate = passwordLimiter.check(`password:${auth.user.id}`);
   if (!rate.allowed) {

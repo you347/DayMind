@@ -1,17 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { requireUser } from '@/lib/auth';
-import { AiHabit, AiOp, aiOutputSchema, chatRequestSchema } from '@/lib/schemas';
+import { AiHabit, AiOp, AiOutput, aiOutputSchema, chatRequestSchema } from '@/lib/schemas';
 import { expandOccurrenceDates, REPEAT_LABEL } from '@/lib/repeat';
-import { AiEnv, EnvError, getAiEnv, isLocalUrl } from '@/lib/env';
+import { partitionPlan } from '@/lib/plan';
+import { EnvError } from '@/lib/env';
+import { resolveAiProvider, type ResolvedProvider } from '@/lib/ai/providers';
 import { recentDateKeys, todayKey, toDateKey, toTimeKey, weekdayLabel } from '@/lib/date';
 import { prisma } from '@/lib/db';
 import { MESSAGE_MEMORY_LIMIT } from '@/lib/constants';
 import { formatWeatherForPrompt, getWeatherSummary } from '@/lib/weather';
-import { toErrorResponse } from '@/lib/errors';
+import { ERROR_CODES, toErrorResponse } from '@/lib/errors';
 import { fail, getClientIp, guardWrite, ok, readJsonBody, withRequestId } from '@/lib/http';
 import { createRequestLogger, type RequestLogger } from '@/lib/observability';
 import { createRateLimiter } from '@/lib/rate-limit';
-import { TaskData, ChatReply } from '@/app/types';
+import { TaskData, ChatReply, ChatPendingOp } from '@/app/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,6 +23,52 @@ const RATE_LIMIT_MAX_REQUESTS = 20;
 const UPSTREAM_TIMEOUT_MS = 30_000;
 /** 本地模型推理慢（CPU 上 7B 生成完整计划常需 1-2 分钟），单独放宽 */
 const LOCAL_UPSTREAM_TIMEOUT_MS = 120_000;
+
+/** confirm=always 的预览在内存里最多保留 10 分钟，避免旧预览被误执行 */
+const PREVIEW_TTL_MS = 10 * 60 * 1000;
+const MAX_PENDING_PREVIEWS = 50;
+const MAX_PREVIEW_LINES = 8;
+
+/** 与 buildChatResult 的 context 结构一致；apply 时原样回放，保证两次执行环境相同 */
+interface PendingPreviewContext {
+  userId: string;
+  startedAt: number;
+  attempt: number;
+  today: string;
+  currentTime: string;
+  taskRefs: Map<string, ContextTaskRef>;
+  lastUserText: string;
+  log: LogFn;
+}
+
+interface PendingPreview {
+  userId: string;
+  /** 模型原始输出，apply 时重新走一遍 buildChatResult */
+  content: string;
+  planDate: string;
+  allowPlan: boolean;
+  context: PendingPreviewContext;
+  createdAt: number;
+}
+
+/**
+ * 暂存等待确认的改动。单机部署下一个进程内的 Map 足够：
+ * 预览只活 10 分钟，重启后旧 previewId 自然失效并返回 PREVIEW_NOT_FOUND。
+ */
+const pendingPreviews = new Map<string, PendingPreview>();
+
+/** 先按 TTL 清理过期项，再按插入顺序淘汰最旧的，控制内存上限 */
+function prunePendingPreviews(): void {
+  const now = Date.now();
+  for (const [id, preview] of pendingPreviews) {
+    if (now - preview.createdAt > PREVIEW_TTL_MS) pendingPreviews.delete(id);
+  }
+  while (pendingPreviews.size > MAX_PENDING_PREVIEWS) {
+    const oldest = pendingPreviews.keys().next().value;
+    if (oldest === undefined) break;
+    pendingPreviews.delete(oldest);
+  }
+}
 
 const chatLimiter = createRateLimiter({
   windowMs: RATE_LIMIT_WINDOW_MS,
@@ -46,29 +94,27 @@ interface ChatCompletionResponse {
 }
 
 async function callModel(
-  env: AiEnv,
+  provider: ResolvedProvider,
   messages: { role: string; content: string }[],
   useJsonMode: boolean,
 ): Promise<string> {
   const payload: Record<string, unknown> = {
-    model: env.AI_MODEL,
+    model: provider.model,
     messages,
     temperature: 0.7,
     stream: false,
   };
   if (useJsonMode) payload.response_format = { type: 'json_object' };
 
-  const upstreamTimeout = isLocalUrl(env.AI_API_URL)
-    ? LOCAL_UPSTREAM_TIMEOUT_MS
-    : UPSTREAM_TIMEOUT_MS;
+  const upstreamTimeout = provider.isLocal ? LOCAL_UPSTREAM_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS;
 
   let response: Response;
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    // 本地 Ollama 不校验 Authorization，只在配置了 Key 时发送
-    if (env.AI_API_KEY) headers.Authorization = `Bearer ${env.AI_API_KEY}`;
+    // llama.cpp / Ollama 不校验 Authorization，只在配置了 Key 时发送
+    if (provider.apiKey) headers.Authorization = `Bearer ${provider.apiKey}`;
 
-    response = await fetch(env.AI_API_URL, {
+    response = await fetch(provider.apiUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
@@ -113,23 +159,21 @@ async function callModel(
 
 /** 流式调用模型：SSE 逐 token 到达，每收到增量就把累计原文快照回调给调用方 */
 async function callModelStream(
-  env: AiEnv,
+  provider: ResolvedProvider,
   messages: { role: string; content: string }[],
   useJsonMode: boolean,
   onSnapshot: (raw: string) => void,
   externalSignal?: AbortSignal,
 ): Promise<string> {
   const payload: Record<string, unknown> = {
-    model: env.AI_MODEL,
+    model: provider.model,
     messages,
     temperature: 0.7,
     stream: true,
   };
   if (useJsonMode) payload.response_format = { type: 'json_object' };
 
-  const upstreamTimeout = isLocalUrl(env.AI_API_URL)
-    ? LOCAL_UPSTREAM_TIMEOUT_MS
-    : UPSTREAM_TIMEOUT_MS;
+  const upstreamTimeout = provider.isLocal ? LOCAL_UPSTREAM_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS;
   // 前端断开时同步中止上游，避免本地模型继续空跑
   const timeoutSignal = AbortSignal.timeout(upstreamTimeout);
   const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
@@ -137,9 +181,9 @@ async function callModelStream(
   let response: Response;
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (env.AI_API_KEY) headers.Authorization = `Bearer ${env.AI_API_KEY}`;
+    if (provider.apiKey) headers.Authorization = `Bearer ${provider.apiKey}`;
 
-    response = await fetch(env.AI_API_URL, {
+    response = await fetch(provider.apiUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
@@ -261,9 +305,13 @@ function buildSystemPrompt(
   "ops": null 或 [
     { "type": "complete_task", "target": "任务短ID（如 3）" },
     { "type": "uncomplete_task", "target": "3" },
-    { "type": "update_task", "target": "3", "time": "15:30", "title": "可选新标题", "date": "可选 YYYY-MM-DD" },
+    { "type": "update_task", "target": "3", "time": "15:30", "title": "可选新标题", "date": "可选 YYYY-MM-DD", "desc": "可选备注", "priority": "low | medium | high", "estimatedMinutes": 30, "location": "可选地点", "reminderAt": "可选 YYYY-MM-DDTHH:mm" },
     { "type": "delete_task", "target": "3" },
+    { "type": "create_task", "title": "开会", "time": "15:00", "date": "可选，默认今天", "desc": "可选", "priority": "low | medium | high", "estimatedMinutes": 30, "location": "可选地点" },
+    { "type": "add_subtask", "target": "3", "title": "写提纲" },
     { "type": "toggle_habit_check", "habit": "习惯名", "date": "可选 YYYY-MM-DD", "checked": true },
+    { "type": "update_habit", "habit": "现有习惯名", "name": "可选新名字", "icon": "BookOpen", "color": "purple" },
+    { "type": "delete_habit", "habit": "习惯名" },
     { "type": "create_recurring_task", "title": "跑步", "time": "19:00", "repeatRule": "daily | weekdays | weekly", "startDate": "可选" },
     { "type": "update_preferences", "tone": 0-100, "detailed": true, "city": "深圳" }
   ],
@@ -273,10 +321,17 @@ function buildSystemPrompt(
 规则：
 1. 只根据最后一条用户消息决定本轮输出：历史轮次里已经执行过的操作不要重复执行，新请求与历史无关时不要沿用旧意图。
 2. 今天的日期是 ${today}；本次计划的目标日期是 ${planDate}，plan 中的任务都安排在 ${planDate}，最多 ${planLimit} 个，按时间从早到晚排序。
-3. 只有用户明确要求制定/调整计划，或明显需要被安排一天时才输出 plan；否则 plan 为 null。
+3. 只有用户明确要求「安排/重排一天」时才输出 plan；单条新增或修改一律走 ops。plan 是整日重排，不能用它表达「加一条」；否则 plan 为 null。
 4. 当用户想养成或创建一个习惯（如「每天打一小时篮球」「多喝水」「坚持阅读」）时，必须输出 habits 数组来创建习惯，不要把这类请求转成 plan 任务；习惯没有具体时间，由用户每天打卡，即使今天对应时间已过也照样创建。习惯类请求通常 plan 为 null。
-5. 只有当用户明确要求对已有安排动手时才输出 ops：说完成了某事 → complete_task；说取消/不做了 → delete_task；说改时间/推迟/提前 → update_task（日期变了要同时给 date）；说打卡 → toggle_habit_check；带具体时间或具体星期的重复安排（如「每周一三五晚上七点跑步」）→ create_recurring_task，此时不要再创建同名习惯；用户要求调整说话风格或城市时必须输出 update_preferences 并落库，不能只在 reply 里口头答应（更温柔 tone=20，更简洁直接 tone=80，更详细 detailed=true，更简短 detailed=false，换城市 city=城市名）。target 必须是【当前数据】里出现过的任务短 ID，不能自己编。
-6. 破坏性操作（delete_task、把已完成改回未完成）只在用户明确表达时执行，拿不准就不要输出 ops，并在 reply 里问一句确认。
+5. 用户想新增/修改/删除具体内容时输出 ops（不要用 plan 代替）：
+   - 只加一条任务（「明天下午三点开个会」「加一条买牛奶」）→ create_task，此时 plan 必须为 null；今天已经过去的时间不要创建。
+   - 完成某事 → complete_task；取消/不做了 → delete_task；改时间/推迟/提前/换标题/改日期/改优先级/改时长/改地点/加备注/设提醒 → update_task（改了日期要同时给 date）。
+   - 给某个任务拆步骤（「把写报告拆一下」「加个子任务」）→ add_subtask，target 用任务短 ID。
+   - 打卡 → toggle_habit_check；习惯改名/换图标/换配色 → update_habit；删掉某个习惯 → delete_habit。
+   - 带具体时间或具体星期的重复安排（如「每周一三五晚上七点跑步」）→ create_recurring_task，此时不要再创建同名习惯。
+   - 调整说话风格或城市时必须输出 update_preferences 并落库，不能只在 reply 里口头答应（更温柔 tone=20，更简洁直接 tone=80，更详细 detailed=true，更简短 detailed=false，换城市 city=城市名）。
+   target 必须是【当前数据】里出现过的任务短 ID，不能自己编。
+6. 破坏性操作（delete_task、delete_habit、把已完成改回未完成）只在用户明确表达时执行，拿不准就不要输出 ops，并在 reply 里问一句确认。
 7. 每次都必须输出 meta，用来记录用户此刻的情绪与能量。
 8. ${toneRule}
 9. ${detailRule}
@@ -449,10 +504,10 @@ async function persistMeta(userId: string, meta: { mood: string; energy: number 
   await prisma.moodLog.create({ data: { userId, mood: meta.mood, energy: meta.energy } });
 }
 
-/** 复盘模式：汇总某天的任务与专注数据（查询失败由调用方兜底） */
+/** 复盘模式：汇总某天的任务、专注与日记数据（查询失败由调用方兜底） */
 async function loadTodayDataSummary(userId: string, today: string): Promise<string> {
   const dayStart = new Date(`${today}T00:00:00`);
-  const [dayTasks, sessions] = await Promise.all([
+  const [dayTasks, sessions, journal] = await Promise.all([
     prisma.task.findMany({
       where: { userId, date: today },
       orderBy: { time: 'asc' },
@@ -463,23 +518,35 @@ async function loadTodayDataSummary(userId: string, today: string): Promise<stri
         startedAt: { gte: dayStart, lt: new Date(dayStart.getTime() + 86_400_000) },
       },
     }),
+    prisma.journalEntry.findUnique({
+      where: { userId_date: { userId, date: today } },
+      select: { content: true },
+    }),
   ]);
   const focusMinutes = Math.round(sessions.reduce((sum, s) => sum + s.durationMs, 0) / 60_000);
 
+  const lines: string[] = [];
   if (dayTasks.length === 0 && sessions.length === 0) {
-    return '今天没有安排任务，也没有专注记录。';
+    lines.push('今天没有安排任务，也没有专注记录。');
+  } else {
+    lines.push(
+      `共 ${dayTasks.length} 项任务，完成 ${dayTasks.filter((task) => task.completed).length} 项。`,
+    );
+    const done = dayTasks.filter((task) => task.completed);
+    if (done.length > 0) {
+      lines.push(`已完成：${done.map((task) => `${task.time} ${task.title}`).join('、')}。`);
+    }
+    const pending = dayTasks.filter((task) => !task.completed);
+    if (pending.length > 0) {
+      lines.push(`未完成：${pending.map((task) => `${task.time} ${task.title}`).join('、')}。`);
+    }
+    lines.push(`专注 ${focusMinutes} 分钟（${sessions.length} 次）。`);
   }
 
-  const lines = [`共 ${dayTasks.length} 项任务，完成 ${dayTasks.filter((task) => task.completed).length} 项。`];
-  const done = dayTasks.filter((task) => task.completed);
-  if (done.length > 0) {
-    lines.push(`已完成：${done.map((task) => `${task.time} ${task.title}`).join('、')}。`);
-  }
-  const pending = dayTasks.filter((task) => !task.completed);
-  if (pending.length > 0) {
-    lines.push(`未完成：${pending.map((task) => `${task.time} ${task.title}`).join('、')}。`);
-  }
-  lines.push(`专注 ${focusMinutes} 分钟（${sessions.length} 次）。`);
+  // 当天写了日记才追加，摘要截断避免挤占复盘上下文
+  const journalContent = journal?.content.trim();
+  if (journalContent) lines.push(`今天的日记（节选）：${journalContent.slice(0, 800)}`);
+
   return lines.join('\n');
 }
 
@@ -598,19 +665,32 @@ function contextDateLabel(dateKey: string, today: string): string {
 }
 
 /**
- * 读取近三天（含 planDate）的任务与习惯打卡状态，注入模型上下文。
+ * 读取近期任务与习惯打卡状态，注入模型上下文。
+ *
+ * 窗口取「过去 2 天 + 今天 + 未来 6 天」再并入 planDate：
+ * 只给 3 天会让「上周那件事」和「下周一」都变成盲区，而 7B 的上下文撑不住整月。
  * 短 ID 是本次请求内的一次性编号，ops 只能引用它们，服务端再映射回真实任务并校验归属。
  */
+const CONTEXT_WINDOW_DAYS = 6;
+const CONTEXT_BACKFILL_DAYS = 2;
+const MAX_CONTEXT_TASKS = 80;
+
 async function loadUserContext(
   userId: string,
   today: string,
   planDate: string,
 ): Promise<UserContext> {
   const dates = Array.from(
-    new Set([today, shiftDateKey(today, 1), shiftDateKey(today, 2), planDate]),
+    new Set([
+      ...Array.from({ length: CONTEXT_BACKFILL_DAYS }, (_, index) =>
+        shiftDateKey(today, -(index + 1)),
+      ),
+      ...Array.from({ length: CONTEXT_WINDOW_DAYS + 1 }, (_, index) => shiftDateKey(today, index)),
+      planDate,
+    ]),
   ).sort();
 
-  const [tasks, habits] = await Promise.all([
+  const [allTasks, habits] = await Promise.all([
     prisma.task.findMany({
       where: { userId, date: { in: dates } },
       orderBy: [{ date: 'asc' }, { time: 'asc' }],
@@ -622,6 +702,10 @@ async function loadUserContext(
       select: { name: true, checks: { where: { date: today }, select: { id: true } } },
     }),
   ]);
+
+  // 超量时保留较新的条目：过去两天的旧任务价值低于未来一周
+  const truncated = allTasks.length > MAX_CONTEXT_TASKS;
+  const tasks = truncated ? allTasks.slice(-MAX_CONTEXT_TASKS) : allTasks;
 
   const taskRefs = new Map<string, ContextTaskRef>();
   const taskLines: string[] = [];
@@ -652,7 +736,7 @@ async function loadUserContext(
 
   const block = `【当前数据】以下是你已经掌握的真实数据，回答日程类问题时直接引用，不要编造：
 任务（短 ID 供后续操作引用）：
-${taskLines.length > 0 ? taskLines.join('\n') : '近三天还没有任何任务安排。'}
+${taskLines.length > 0 ? taskLines.join('\n') : '近期还没有任何任务安排。'}${truncated ? '\n（任务较多，只列出最近的一部分）' : ''}
 习惯（今天 ${today} 的打卡状态）：${habitLine}`;
 
   return { block, taskRefs };
@@ -714,6 +798,197 @@ function inferPreferenceOps(text: string): AiOp[] {
   return ops;
 }
 
+/** 预览里展示任务名：短 ID 能找回标题就用标题，找不到就退化成 #ID */
+function previewTaskTitle(taskRefs: Map<string, ContextTaskRef>, target: string): string {
+  return taskRefs.get(target)?.title ?? `#${target}`;
+}
+
+/** 把模型 ops 映射成确认卡片里的人类可读摘要（按 kind 分组由前端完成） */
+function buildPreviewSummary(
+  output: AiOutput,
+  taskRefs: Map<string, ContextTaskRef>,
+  today: string,
+  inferredOps: AiOp[] = [],
+): ChatPendingOp[] {
+  const ops = [...(output.ops ?? []), ...inferredOps];
+  return ops.map((op): ChatPendingOp => {
+    switch (op.type) {
+      case 'create_task':
+        return {
+          type: op.type,
+          summary: `新增「${op.title}」（${op.date ?? today} ${op.time}）`,
+          kind: 'create',
+        };
+      case 'update_task':
+        return {
+          type: op.type,
+          summary: `调整「${previewTaskTitle(taskRefs, op.target)}」`,
+          kind: 'update',
+        };
+      case 'complete_task':
+        return {
+          type: op.type,
+          summary: `完成「${previewTaskTitle(taskRefs, op.target)}」`,
+          kind: 'update',
+        };
+      case 'uncomplete_task':
+        return {
+          type: op.type,
+          summary: `取消完成「${previewTaskTitle(taskRefs, op.target)}」`,
+          kind: 'update',
+        };
+      case 'delete_task':
+        return {
+          type: op.type,
+          summary: `删除「${previewTaskTitle(taskRefs, op.target)}」`,
+          kind: 'delete',
+        };
+      case 'add_subtask':
+        return {
+          type: op.type,
+          summary: `给「${previewTaskTitle(taskRefs, op.target)}」加子任务「${op.title}」`,
+          kind: 'create',
+        };
+      case 'toggle_habit_check':
+        return {
+          type: op.type,
+          summary: `${op.checked === false ? '取消打卡' : '打卡'}「${op.habit}」`,
+          kind: 'check',
+        };
+      case 'update_habit':
+        return { type: op.type, summary: `修改习惯「${op.habit}」`, kind: 'update' };
+      case 'delete_habit':
+        return { type: op.type, summary: `删除习惯「${op.habit}」`, kind: 'delete' };
+      case 'create_recurring_task':
+        return { type: op.type, summary: `新建重复任务「${op.title}」`, kind: 'create' };
+      case 'update_preferences':
+        return { type: op.type, summary: '更新我的偏好', kind: 'update' };
+    }
+  });
+}
+
+/** 确认前的引导语：最多列 8 条，其余折叠成「等 N 项」 */
+function buildPendingReply(summary: ChatPendingOp[], extraLines: string[] = []): string {
+  const lines = [...extraLines, ...summary.map((item) => item.summary)];
+  if (lines.length === 0) return '我准备应用这组改动，确认后生效。';
+  const visible = lines.slice(0, MAX_PREVIEW_LINES);
+  const rest = lines.length - visible.length;
+  return [
+    '我准备做这些改动，确认后生效：',
+    ...visible.map((line) => `- ${line}`),
+    ...(rest > 0 ? [`- 等 ${rest} 项`] : []),
+  ].join('\n');
+}
+
+/**
+ * confirm=always 的预览分支：解析模型输出，有实际改动就暂存并返回 pending。
+ * 解析失败或无改动时返回 null，交回原来的 buildChatResult 流程（行为与改造前一致）。
+ */
+function buildPreviewReply(
+  content: string,
+  planDate: string,
+  context: PendingPreviewContext,
+  allowPlan: boolean,
+): ChatReply | null {
+  const json = extractJsonObject(content);
+  if (json === null) return null;
+  const validated = aiOutputSchema.safeParse(json);
+  if (!validated.success) return null;
+  const output = validated.data;
+
+  // 复盘类请求不执行任何操作：即使模型越权输出了 plan/ops/habits 也不弹确认
+  const rawOps = allowPlan ? (output.ops ?? []) : [];
+  const inferredOps =
+    allowPlan && rawOps.length === 0 ? inferPreferenceOps(context.lastUserText) : [];
+  const habits = allowPlan ? (output.habits ?? []) : [];
+  const requestedPlan = allowPlan && output.plan ? output.plan : [];
+  // 与 buildChatResult 保持一致：今天的计划里早于当前时刻的条目不会落库，预览也不展示
+  const planTasks =
+    planDate === context.today
+      ? requestedPlan.filter((task) => task.time >= context.currentTime)
+      : requestedPlan;
+
+  const ops = [...rawOps, ...inferredOps];
+  if (ops.length === 0 && habits.length === 0 && planTasks.length === 0) return null;
+
+  const summary = buildPreviewSummary(output, context.taskRefs, context.today, inferredOps);
+  const extraLines: string[] = [];
+  if (planTasks.length > 0) extraLines.push(`重排 ${planDate} 的 ${planTasks.length} 项安排`);
+  if (habits.length > 0) {
+    extraLines.push(`新建习惯：${habits.map((habit) => `「${habit.name}」`).join('')}`);
+  }
+
+  // 预览用固定 id 前缀，避免和真实任务 id 混淆
+  const previewPlan: TaskData[] | null =
+    planTasks.length > 0
+      ? planTasks.map((task, index) => ({
+          id: `preview-${index}`,
+          createdAt: new Date().toISOString(),
+          date: planDate,
+          time: task.time,
+          title: task.title,
+          desc: task.desc,
+          color: task.color,
+          icon: task.icon,
+          duration: task.duration,
+          location: task.location,
+          completed: false,
+          priority: task.priority,
+          estimatedMinutes: task.estimatedMinutes,
+          reminderAt: task.reminderAt ?? null,
+          source: 'ai' as const,
+        }))
+      : null;
+
+  const previewId = randomUUID();
+  const expiresAt = new Date(Date.now() + PREVIEW_TTL_MS).toISOString();
+
+  prunePendingPreviews();
+  pendingPreviews.set(previewId, {
+    userId: context.userId,
+    content,
+    planDate,
+    allowPlan,
+    context,
+    createdAt: Date.now(),
+  });
+  prunePendingPreviews();
+
+  context.log('info', 'preview_created', {
+    userId: context.userId,
+    previewId,
+    ops: summary.length,
+    planSize: previewPlan?.length ?? 0,
+    habits: habits.length,
+  });
+
+  return {
+    reply: buildPendingReply(summary, extraLines),
+    plan: null,
+    habitsCreated: [],
+    opsApplied: { ok: 0, failed: 0 },
+    meta: output.meta ?? null,
+    planApplied: false,
+    pending: { previewId, plan: previewPlan, ops: summary, habits, expiresAt },
+  };
+}
+
+/**
+ * 按名称匹配习惯（忽略大小写与首尾空格）。
+ * 模型更擅长复述「阅读」这样的中文名，让它记 cuid 不现实。
+ */
+async function findHabitByName(
+  userId: string,
+  name: string,
+): Promise<{ id: string; name: string } | null> {
+  const habits = await prisma.habit.findMany({
+    where: { userId },
+    select: { id: true, name: true },
+  });
+  const target = name.trim().toLowerCase();
+  return habits.find((row) => row.name.trim().toLowerCase() === target) ?? null;
+}
+
 /**
  * 按白名单执行 AI 操作指令。
  * - 只能引用注入上下文里的短 ID，且强制 userId 归属校验，越权引用一律按「找不到」处理；
@@ -763,10 +1038,24 @@ async function applyOps(
             failNote(`找不到编号 #${op.target}`);
             break;
           }
-          const data: { time?: string; title?: string; date?: string } = {};
+          const data: {
+            time?: string;
+            title?: string;
+            date?: string;
+            desc?: string;
+            priority?: 'low' | 'medium' | 'high';
+            estimatedMinutes?: number;
+            location?: string;
+            reminderAt?: string;
+          } = {};
           if (op.time !== undefined) data.time = op.time;
           if (op.title !== undefined) data.title = op.title;
           if (op.date !== undefined) data.date = op.date;
+          if (op.desc !== undefined) data.desc = op.desc;
+          if (op.priority !== undefined) data.priority = op.priority;
+          if (op.estimatedMinutes !== undefined) data.estimatedMinutes = op.estimatedMinutes;
+          if (op.location !== undefined) data.location = op.location;
+          if (op.reminderAt !== undefined) data.reminderAt = op.reminderAt;
           if (Object.keys(data).length === 0) {
             failNote(`#${op.target} 没有给出要修改的内容`);
             break;
@@ -797,14 +1086,62 @@ async function applyOps(
           break;
         }
 
-        case 'toggle_habit_check': {
-          const habits = await prisma.habit.findMany({
-            where: { userId },
-            select: { id: true, name: true },
+        case 'create_task': {
+          const date = op.date ?? today;
+          // 今天已过去的时段不再创建，否则刚生成就是一条过期任务
+          if (date === today && op.time < currentTime) {
+            failNote(`今天 ${op.time} 已经过去了`);
+            break;
+          }
+          await prisma.task.create({
+            data: {
+              userId,
+              date,
+              time: op.time,
+              title: op.title,
+              desc: op.desc,
+              color: 'blue',
+              icon: 'Sparkles',
+              priority: op.priority ?? 'medium',
+              estimatedMinutes: op.estimatedMinutes ?? null,
+              location: op.location ?? null,
+              source: 'ai',
+            },
           });
-          const habit = habits.find(
-            (row) => row.name.trim().toLowerCase() === op.habit.trim().toLowerCase(),
-          );
+          result.ok += 1;
+          result.notes.push(`新增任务「${op.title}」（${date} ${op.time}）`);
+          break;
+        }
+
+        case 'add_subtask': {
+          const ref = taskRefs.get(op.target);
+          if (!ref) {
+            failNote(`找不到编号 #${op.target}`);
+            break;
+          }
+          const task = await prisma.task.findFirst({
+            where: { id: ref.id, userId },
+            select: { id: true, title: true },
+          });
+          if (!task) {
+            failNote(`找不到任务「${ref.title}」`);
+            break;
+          }
+          const last = await prisma.subtask.findFirst({
+            where: { taskId: task.id },
+            orderBy: { position: 'desc' },
+            select: { position: true },
+          });
+          await prisma.subtask.create({
+            data: { taskId: task.id, title: op.title, position: (last?.position ?? -1) + 1 },
+          });
+          result.ok += 1;
+          result.notes.push(`给「${task.title}」加了子任务「${op.title}」`);
+          break;
+        }
+
+        case 'toggle_habit_check': {
+          const habit = await findHabitByName(userId, op.habit);
           if (!habit) {
             failNote(`找不到习惯「${op.habit}」`);
             break;
@@ -823,6 +1160,41 @@ async function applyOps(
           }
           result.ok += 1;
           result.notes.push(`${target ? '打卡' : '取消打卡'}「${habit.name}」`);
+          break;
+        }
+
+        case 'update_habit': {
+          const habit = await findHabitByName(userId, op.habit);
+          if (!habit) {
+            failNote(`找不到习惯「${op.habit}」`);
+            break;
+          }
+          const data: { name?: string; icon?: string; color?: string } = {};
+          if (op.name !== undefined) data.name = op.name;
+          if (op.icon !== undefined) data.icon = op.icon;
+          if (op.color !== undefined) data.color = op.color;
+          if (Object.keys(data).length === 0) {
+            failNote(`习惯「${habit.name}」没有给出要修改的内容`);
+            break;
+          }
+          await prisma.habit.update({ where: { id: habit.id }, data });
+          result.ok += 1;
+          result.notes.push(
+            data.name ? `习惯「${habit.name}」改名为「${data.name}」` : `调整习惯「${habit.name}」`,
+          );
+          break;
+        }
+
+        case 'delete_habit': {
+          const habit = await findHabitByName(userId, op.habit);
+          if (!habit) {
+            failNote(`找不到习惯「${op.habit}」`);
+            break;
+          }
+          // 连带删除打卡记录，避免孤儿行占着 habitId
+          await prisma.habit.delete({ where: { id: habit.id } });
+          result.ok += 1;
+          result.notes.push(`删除习惯「${habit.name}」及其打卡记录`);
           break;
         }
 
@@ -882,12 +1254,30 @@ async function applyOps(
   return result;
 }
 
-/** 用新计划替换目标日期的任务，并保留数据库中生成的 id */
-async function persistPlan(userId: string, plan: TaskData[], planDate: string): Promise<TaskData[]> {
+/**
+ * 把 AI 计划落到目标日期，并保留数据库中生成的 id。
+ *
+ * 只替换 AI 自己写过的普通任务（source='ai'）：用户手写的任务与重复任务一律保留。
+ * 否则「帮我加一条明天下午的会」会走 plan 通道，把当天已有安排整批 deleteMany 掉。
+ * 与手写任务同名的条目跳过，不覆盖用户自己定的时间。
+ */
+async function persistPlan(
+  userId: string,
+  plan: TaskData[],
+  planDate: string,
+): Promise<{ persisted: TaskData[]; skipped: string[] }> {
+  const existing = await prisma.task.findMany({
+    where: { userId, date: planDate, repeatRule: 'none' },
+    select: { id: true, title: true, source: true },
+  });
+
+  const { kept, skipped, aiTaskIds } = partitionPlan(existing, plan);
+
   const operations = [
-    // 只替换当前用户当天的普通任务，重复任务的单次条目保留，避免重新规划时被清空
-    prisma.task.deleteMany({ where: { userId, date: planDate, repeatRule: 'none' } }),
-    ...plan.map((task) =>
+    ...(aiTaskIds.length > 0
+      ? [prisma.task.deleteMany({ where: { id: { in: aiTaskIds }, userId } })]
+      : []),
+    ...kept.map((task) =>
       prisma.task.create({
         data: {
           id: task.id,
@@ -910,8 +1300,8 @@ async function persistPlan(userId: string, plan: TaskData[], planDate: string): 
     ),
   ];
 
-  await prisma.$transaction(operations);
-  return plan;
+  if (operations.length > 0) await prisma.$transaction(operations);
+  return { persisted: kept, skipped: skipped.map((task) => task.title) };
 }
 
 const FALLBACK_INVALID_REPLY =
@@ -982,7 +1372,7 @@ async function buildChatResult(
   }
 
   // 复盘模式不产出计划：即使模型越权输出了 plan 也直接忽略
-  const plan: TaskData[] | null =
+  const candidatePlan: TaskData[] | null =
     kept.length > 0
       ? kept.map((task) => ({
           id: randomUUID(),
@@ -1010,7 +1400,7 @@ async function buildChatResult(
   const dropNote =
     droppedCount === 0
       ? ''
-      : plan === null
+      : candidatePlan === null
         ? `\n\n（今天 ${context.currentTime} 之前的时间都已过去，这次没有可执行的新任务安排，原计划保持不变）`
         : `\n\n（已略过 ${droppedCount} 个早于 ${context.currentTime} 的安排）`;
 
@@ -1058,11 +1448,24 @@ async function buildChatResult(
     }
   }
 
-  // 先落计划（会替换当天普通任务），再执行 ops，避免操作结果被随后的计划替换覆盖
-  if (plan) {
-    await safePersist(context.log, 'persist_plan_failed', () =>
-      persistPlan(context.userId, plan, planDate),
-    );
+  // 先落计划（只替换 AI 自己写过的条目），再执行 ops，避免操作结果被随后的计划替换覆盖
+  let plan: TaskData[] | null = candidatePlan;
+  let planSkipped: string[] = [];
+  if (candidatePlan) {
+    try {
+      const { persisted, skipped } = await persistPlan(context.userId, candidatePlan, planDate);
+      plan = persisted.length > 0 ? persisted : null;
+      planSkipped = skipped;
+      if (planSkipped.length > 0) {
+        context.log('info', 'plan_skipped_manual', { count: planSkipped.length });
+      }
+    } catch (error) {
+      context.log('error', 'persist_plan_failed', {
+        reason: error instanceof Error ? error.message : 'unknown',
+      });
+      // 落库失败就不要把「并不存在」的任务返回给前端，否则刷新后会凭空消失
+      plan = null;
+    }
   }
 
   // 操作指令：复盘模式不执行；单条失败只记说明，不阻断聊天
@@ -1091,7 +1494,11 @@ async function buildChatResult(
   }
   const opsNote = opsResult.notes.length > 0 ? `\n\n（${opsResult.notes.join('；')}）` : '';
 
-  const reply = `${baseReply}${dropNote}${habitNote}${opsNote}`;
+  const skipNote =
+    planSkipped.length > 0
+      ? `\n\n（${planSkipped.map((title) => `「${title}」`).join('')} 已有同名安排，保留原时间）`
+      : '';
+  const reply = `${baseReply}${dropNote}${skipNote}${habitNote}${opsNote}`;
   await safePersist(context.log, 'persist_reply_failed', () =>
     persistAssistantMessage(
       context.userId,
@@ -1129,7 +1536,7 @@ async function buildChatResult(
 
 /** 流式路径：SSE 下发 delta 快照逐字上屏，完整 JSON 到齐后统一校验落库并发 final 事件 */
 function streamChatResponse(
-  env: AiEnv,
+  provider: ResolvedProvider,
   messages: { role: string; content: string }[],
   planDate: string,
   context: {
@@ -1143,6 +1550,7 @@ function streamChatResponse(
   log: LogFn,
   onFinish: (status: number, data?: Record<string, unknown>) => void,
   allowPlan = true,
+  confirmAlways = false,
   clientSignal?: AbortSignal,
 ): Response {
   const encoder = new TextEncoder();
@@ -1170,7 +1578,7 @@ function streamChatResponse(
           usedAttempt = attempt;
           const useJsonMode = !lastError?.jsonModeUnsupported;
           try {
-            raw = await callModelStream(env, messages, useJsonMode, (snapshot) => {
+            raw = await callModelStream(provider, messages, useJsonMode, (snapshot) => {
               if (!deltaSent) {
                 deltaSent = true;
                 log('info', 'stream_started', { attempt });
@@ -1215,7 +1623,7 @@ function streamChatResponse(
           return;
         }
 
-        const result = await buildChatResult(raw, planDate, {
+        const resultContext: PendingPreviewContext = {
           userId: context.userId,
           startedAt: context.startedAt,
           attempt: usedAttempt,
@@ -1224,7 +1632,19 @@ function streamChatResponse(
           taskRefs: context.taskRefs,
           lastUserText: context.lastUserText,
           log,
-        }, allowPlan);
+        };
+
+        // 预览分支：与正文一起走 SSE，final 事件里带完整 ChatReply（含 pending）
+        if (confirmAlways) {
+          const previewReply = buildPreviewReply(raw, planDate, resultContext, allowPlan);
+          if (previewReply) {
+            finalSent = true;
+            send({ type: 'final', data: previewReply });
+            return;
+          }
+        }
+
+        const result = await buildChatResult(raw, planDate, resultContext, allowPlan);
         finalSent = true;
         send({ type: 'final', data: result });
       } catch (error) {
@@ -1264,7 +1684,7 @@ async function handleChat(request: Request, logger: RequestLogger): Promise<Resp
   const blocked = guardWrite(request);
   if (blocked) return blocked;
 
-  const auth = await requireUser();
+  const auth = await requireUser({ write: true });
   if (!auth.user) return auth.response;
 
   const ip = getClientIp(request);
@@ -1275,15 +1695,6 @@ async function handleChat(request: Request, logger: RequestLogger): Promise<Resp
     return fail(429, 'RATE_LIMITED', `请求过于频繁，请 ${rate.retryAfter} 秒后再试`, {
       'Retry-After': String(rate.retryAfter),
     });
-  }
-
-  let env: AiEnv;
-  try {
-    env = getAiEnv();
-  } catch (error) {
-    const detail = error instanceof EnvError ? error.message : '环境变量校验失败';
-    log('error', 'config_error', { detail });
-    return fail(500, 'SERVER_MISCONFIGURED', 'AI 服务尚未配置，请检查服务端环境变量');
   }
 
   const body = await readJsonBody(request);
@@ -1299,6 +1710,53 @@ async function handleChat(request: Request, logger: RequestLogger): Promise<Resp
       `请求参数不合法：${issue?.path.join('.') || 'body'} ${issue?.message ?? ''}`.trim(),
     );
   }
+
+  // ── 确认执行：previewId 命中暂存就直接重放落库逻辑，不调模型、不重复落用户消息 ──
+  const previewId = parsed.data.previewId;
+  if (previewId) {
+    const pending = pendingPreviews.get(previewId);
+    if (!pending || pending.userId !== auth.user.id) {
+      log('warn', 'preview_not_found', { userId: auth.user.id, previewId });
+      return fail(404, 'PREVIEW_NOT_FOUND', ERROR_CODES.PREVIEW_NOT_FOUND.message);
+    }
+    if (Date.now() - pending.createdAt > PREVIEW_TTL_MS) {
+      pendingPreviews.delete(previewId);
+      log('warn', 'preview_expired', { userId: auth.user.id, previewId });
+      return fail(410, 'PREVIEW_EXPIRED', ERROR_CODES.PREVIEW_EXPIRED.message);
+    }
+    // 一次性使用：先移除再执行，避免网络重试把同一批 ops 执行两遍
+    pendingPreviews.delete(previewId);
+    log('info', 'preview_apply', { userId: auth.user.id, previewId });
+    const result = await buildChatResult(
+      pending.content,
+      pending.planDate,
+      pending.context,
+      pending.allowPlan,
+    );
+    return ok(result);
+  }
+
+  // 模型连接按「指定 providerId → 用户默认 Provider → 环境变量」解析；环境变量保底不破坏老部署
+  let provider: ResolvedProvider;
+  try {
+    provider = await resolveAiProvider(auth.user.id, parsed.data.providerId);
+  } catch (error) {
+    if (error instanceof EnvError) {
+      log('error', 'config_error', { detail: error.message });
+      return fail(500, 'SERVER_MISCONFIGURED', 'AI 服务尚未配置，请检查服务端环境变量');
+    }
+    log('error', 'provider_resolve_failed', {
+      userId: auth.user.id,
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
+    return toErrorResponse(error, 'api/chat');
+  }
+  log('info', 'provider_resolved', {
+    userId: auth.user.id,
+    provider: provider.providerName,
+    model: provider.model,
+    isLocal: provider.isLocal,
+  });
 
   const today = parsed.data.localDate ?? todayKey();
   const currentTime = parsed.data.localTime ?? toTimeKey(new Date());
@@ -1364,13 +1822,14 @@ async function handleChat(request: Request, logger: RequestLogger): Promise<Resp
   // 流式请求走 SSE 路径（逐字上屏，完整 JSON 到齐后统一校验落库）
   if (parsed.data.stream === true) {
     return streamChatResponse(
-      env,
+      provider,
       messages,
       planDate,
       { userId: auth.user.id, startedAt, today, currentTime, taskRefs, lastUserText },
       log,
       (status, data) => logger.finish(status, data),
       mode === 'plan',
+      parsed.data.confirm === 'always',
       request.signal,
     );
   }
@@ -1385,7 +1844,7 @@ async function handleChat(request: Request, logger: RequestLogger): Promise<Resp
     // 若上游明确不支持 response_format，则下一次改用普通文本模式
     const useJsonMode = !lastError?.jsonModeUnsupported;
     try {
-      content = await callModel(env, messages, useJsonMode);
+      content = await callModel(provider, messages, useJsonMode);
       break;
     } catch (error) {
       lastError =
@@ -1413,21 +1872,24 @@ async function handleChat(request: Request, logger: RequestLogger): Promise<Resp
     return fail(502, 'UPSTREAM_ERROR', 'AI 服务暂时不可用，请稍后重试');
   }
 
-  const result = await buildChatResult(
-    content,
-    planDate,
-    {
-      userId: auth.user.id,
-      startedAt,
-      attempt: usedAttempt,
-      today,
-      currentTime,
-      taskRefs,
-      lastUserText,
-      log,
-    },
-    mode === 'plan',
-  );
+  const resultContext: PendingPreviewContext = {
+    userId: auth.user.id,
+    startedAt,
+    attempt: usedAttempt,
+    today,
+    currentTime,
+    taskRefs,
+    lastUserText,
+    log,
+  };
+
+  // 预览分支：有实际改动时只暂存、不落库，把 pending 交给前端确认
+  if (parsed.data.confirm === 'always') {
+    const previewReply = buildPreviewReply(content, planDate, resultContext, mode === 'plan');
+    if (previewReply) return ok(previewReply);
+  }
+
+  const result = await buildChatResult(content, planDate, resultContext, mode === 'plan');
   return ok(result);
 }
 

@@ -26,14 +26,17 @@
 ### 1.3 鉴权
 
 - 除 `/api/health` 与 `/api/auth/*` 外，所有接口需要会话 cookie `daymind_session`；
-- 未登录统一 `401 UNAUTHORIZED`；
+- 外部智能体可用 `Authorization: Bearer dmak_xxx`，与 cookie 共用同一套接口；
+- 每个 Key 带 scope：`read`（只读）/ `write`（读写，默认）/ `admin`（额外允许全量导出）；
+- 任何 Bearer Key 都不能创建/查看/吊销 Key，也不能执行改密码、邮箱验证等账号安全操作；
+- 未登录统一 `401 UNAUTHORIZED`，scope 不足统一 `403 KEY_SCOPE_FORBIDDEN`；
 - 越权访问返回 `404`（不泄露资源是否存在）。
 
 ### 1.4 写请求守卫
 
 所有 `POST` / `PATCH` / `DELETE` 必须先调用 `guardWrite(request)`，跨站返回 `403 CROSS_SITE_BLOCKED` 或 `ORIGIN_*`。
 
-## 2. 错误码注册表（56 个）
+## 2. 错误码注册表（73 个）
 
 > 命名规则：`<DOMAIN>_<REASON>`；新增码必须先在此登记，再在 `lib/errors.ts` 的 `ERROR_CODES` 中落地。
 
@@ -89,6 +92,15 @@
 | `TASK_UPDATE_FAILED` | 500 | 任务更新失败 |
 | `TASK_DELETE_FAILED` | 500 | 任务删除失败 |
 
+### NOTIFICATION（灵动岛）
+
+| code | HTTP | 语义 |
+| --- | --- | --- |
+| `INVALID_NOTIFICATION` | 400 | 通知参数不合法 |
+| `NOTIFICATION_NOT_FOUND` | 404 | 通知不存在或已失效 |
+| `NOTIFICATION_CREATE_FAILED` | 500 | 通知创建失败 |
+| `NOTIFICATION_UPDATE_FAILED` | 500 | 通知状态更新失败 |
+
 ### SUBTASK
 
 | code | HTTP | 语义 |
@@ -137,6 +149,54 @@
 | `API_KEY_LIST_FAILED` | 500 | Key 列表读取失败 |
 | `API_KEY_CREATE_FAILED` | 500 | Key 创建失败 |
 | `API_KEY_REVOKE_FAILED` | 500 | Key 吊销失败 |
+| `KEY_SCOPE_FORBIDDEN` | 403 | Key 的 scope 不足以执行该操作（只读写数据、非 admin 导出、Key 管理 Key） |
+
+### AI PROVIDER（模型服务配置）
+
+| code | HTTP | 语义 |
+| --- | --- | --- |
+| `AI_PROVIDER_NOT_FOUND` | 404 | Provider 不存在或不属于当前用户 |
+| `AI_PROVIDER_LIMIT` | 409 | 每个账号最多 5 个 Provider |
+| `AI_PROVIDER_INVALID_URL` | 400 | 地址不合法（cloud 非 https / 指向私网 / 元数据地址） |
+| `AI_PROVIDER_TEST_FAILED` | 502 | 测试连接失败（上游不可达或返回非 200） |
+| `SECRETS_KEY_MISSING` | 500 | 未配置 `SECRETS_KEY`，无法加密保存云端 Key |
+
+### PREVIEW（执行前预览）
+
+| code | HTTP | 语义 |
+| --- | --- | --- |
+| `PREVIEW_NOT_FOUND` | 404 | 预览不存在或不属于当前用户 |
+| `PREVIEW_EXPIRED` | 410 | 预览超过 10 分钟有效期，需重新生成 |
+
+### TASK ENGINE（重排 / 冲突）
+
+| code | HTTP | 语义 |
+| --- | --- | --- |
+| `RESCHEDULE_FAILED` | 500 | 重排写入失败（事务已回滚） |
+
+### CALENDAR（ICS）
+
+| code | HTTP | 语义 |
+| --- | --- | --- |
+| `ICS_PARSE_FAILED` | 400 | ICS 解析失败，message 带行号 |
+
+### JOURNAL（日记）
+
+| code | HTTP | 语义 |
+| --- | --- | --- |
+| `JOURNAL_SAVE_FAILED` | 500 | 日记保存失败 |
+
+### GOAL（目标 / 项目）
+
+| code | HTTP | 语义 |
+| --- | --- | --- |
+| `GOAL_NOT_FOUND` | 404 | 目标不存在或不属于当前用户 |
+
+### INBOX（分享捕获）
+
+| code | HTTP | 语义 |
+| --- | --- | --- |
+| `INBOX_TOKEN_INVALID` | 404 | 捕获令牌无效或已重置 |
 
 > **认证失败统一用 `UNAUTHORIZED`**：无论 Bearer 不存在、格式错误、已吊销还是过期，都返回同一个码，
 > 不给探测者区分「key 是否存在」的机会。

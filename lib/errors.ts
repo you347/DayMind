@@ -52,6 +52,12 @@ export const ERROR_CODES = {
   TASK_UPDATE_FAILED: { status: 500, message: '更新任务失败，请稍后重试' },
   TASK_DELETE_FAILED: { status: 500, message: '删除任务失败，请稍后重试' },
 
+  // NOTIFICATION（灵动岛）
+  INVALID_NOTIFICATION: { status: 400, message: '通知参数不合法' },
+  NOTIFICATION_NOT_FOUND: { status: 404, message: '通知不存在或已失效' },
+  NOTIFICATION_CREATE_FAILED: { status: 500, message: '创建通知失败，请稍后重试' },
+  NOTIFICATION_UPDATE_FAILED: { status: 500, message: '更新通知失败，请稍后重试' },
+
   // SUBTASK
   INVALID_SUBTASK: { status: 400, message: '子任务参数不合法' },
   SUBTASK_NOT_FOUND: { status: 404, message: '子任务不存在或已被删除' },
@@ -74,6 +80,20 @@ export const ERROR_CODES = {
   PREFERENCES_UPDATE_FAILED: { status: 500, message: '保存偏好失败，请稍后重试' },
   EXPORT_FAILED: { status: 500, message: '导出数据失败，请稍后重试' },
 
+  // IMPORT（备份导入）
+  IMPORT_INVALID: { status: 400, message: '备份文件格式不合法' },
+  IMPORT_TOO_LARGE: { status: 413, message: '备份文件超过 10 MB' },
+  IMPORT_FAILED: { status: 500, message: '导入数据失败，请稍后重试' },
+
+  // SESSION（登录设备管理）
+  SESSION_NOT_FOUND: { status: 404, message: '会话不存在或已被撤销' },
+  SESSION_CURRENT_CANNOT_REVOKE: {
+    status: 400,
+    message: '不能撤销当前正在使用的会话，请使用退出登录',
+  },
+  SESSION_LIST_FAILED: { status: 500, message: '读取登录设备失败，请稍后重试' },
+  SESSION_REVOKE_FAILED: { status: 500, message: '撤销设备失败，请稍后重试' },
+
   // AI OPS（操作指令）
   INVALID_OP: { status: 400, message: '操作指令参数不合法' },
   OP_TARGET_NOT_FOUND: { status: 404, message: '要操作的任务不存在或不属于当前账号' },
@@ -85,6 +105,36 @@ export const ERROR_CODES = {
   API_KEY_LIST_FAILED: { status: 500, message: '读取 API Key 失败，请稍后重试' },
   API_KEY_CREATE_FAILED: { status: 500, message: '创建 API Key 失败，请稍后重试' },
   API_KEY_REVOKE_FAILED: { status: 500, message: '吊销 API Key 失败，请稍后重试' },
+  KEY_SCOPE_FORBIDDEN: { status: 403, message: '这把 API Key 没有执行该操作的权限' },
+
+  // AI PROVIDER（模型服务配置）
+  AI_PROVIDER_NOT_FOUND: { status: 404, message: '模型配置不存在或已被删除' },
+  AI_PROVIDER_LIMIT: { status: 409, message: '模型配置最多 5 个，请先删掉不用的' },
+  AI_PROVIDER_INVALID_URL: { status: 400, message: '模型地址不合法' },
+  AI_PROVIDER_TEST_FAILED: { status: 502, message: '连接模型服务失败，请检查地址与 Key' },
+  SECRETS_KEY_MISSING: {
+    status: 500,
+    message: '未配置 SECRETS_KEY，无法加密保存云端 Key',
+  },
+
+  // PREVIEW（执行前预览）
+  PREVIEW_NOT_FOUND: { status: 404, message: '预览不存在或已失效，请重新生成' },
+  PREVIEW_EXPIRED: { status: 410, message: '预览已过期（超过 10 分钟），请重新生成' },
+
+  // TASK ENGINE（重排 / 冲突）
+  RESCHEDULE_FAILED: { status: 500, message: '重新安排失败，已回滚到原来的时间' },
+
+  // CALENDAR（ICS）
+  ICS_PARSE_FAILED: { status: 400, message: '日历文件解析失败' },
+
+  // JOURNAL（日记）
+  JOURNAL_SAVE_FAILED: { status: 500, message: '日记保存失败，请稍后重试' },
+
+  // GOAL（目标 / 项目）
+  GOAL_NOT_FOUND: { status: 404, message: '目标不存在或已被删除' },
+
+  // INBOX（分享捕获）
+  INBOX_TOKEN_INVALID: { status: 404, message: '捕获链接无效或已重置' },
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

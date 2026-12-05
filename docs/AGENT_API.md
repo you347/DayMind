@@ -1,7 +1,7 @@
 # DayMind 智能体接入指南（AGENT API）
 
 > **面向**：你自己的另一个 agent 系统 / 脚本 / 自动化流程。
-> **能力**：拿到一把 API Key 后，可调用 DayMind 的全部业务接口——读写任务、习惯打卡、专注记录、偏好、导出数据，以及与内置 AI 对话。
+> **能力**：拿到一把 API Key 后，可调用 DayMind 的全部业务接口——读写任务、发送灵动岛通知、习惯打卡、专注记录、偏好、导出数据，以及与内置 AI 对话。
 > **配套**：Key 在 DayMind「系统设置 → 智能体接入」里创建，明文只显示一次。
 
 ---
@@ -16,7 +16,16 @@ Authorization: Bearer dmak_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 - Key 由 `dmak_` + 32 字节随机串组成，服务端只存 SHA-256 摘要，**库泄露也无法还原**；
 - 每个账号最多 5 把活跃 Key，可随时在设置页吊销，**吊销立即生效**；
-- Key 无效、已吊销、格式错误统一返回 `401 UNAUTHORIZED`，不区分原因（防探测）。
+- Key 无效、已吊销、格式错误统一返回 `401 UNAUTHORIZED`，不区分原因（防探测）；
+- 每把 Key 有独立 scope，创建时选择、列表里可见：
+
+| scope | 能做什么 | 典型用途 |
+| --- | --- | --- |
+| `read` | 只读任务、习惯、专注、心情、天气、对话 | 只做汇总/展示的 agent |
+| `write`（默认） | 在只读基础上读写业务数据、与内置 AI 对话 | 自动化脚本、另一个 agent |
+| `admin` | 在读写基础上允许 `GET /api/export` | 备份任务 |
+
+> 任何 Bearer Key 都**不能**创建/查看/吊销 Key，也不能改密码或验证邮箱——这些只接受浏览器会话，避免一把泄露的 key 自己提权或把主人锁在门外。scope 不足返回 `403 KEY_SCOPE_FORBIDDEN`。
 
 > 浏览器里的 cookie 会话与 Bearer Key 共用同一套接口，互相不影响。
 
@@ -42,9 +51,18 @@ Authorization: Bearer dmak_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/state` | **推荐入口**：一次拿到任务、对话、偏好、心情、账号 |
+| GET | `/api/state` | **推荐入口**：一次拿到任务、未读通知、对话、偏好、心情、账号 |
 | GET | `/api/auth/me` | 当前账号信息（用 Key 调用可验证 Key 是否有效） |
 | GET | `/api/health` | 健康检查（无需认证） |
+
+### 灵动岛通知
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/notifications` | 发送一条灵动岛通知；`dedupeKey` 用于幂等去重 |
+| PATCH | `/api/notifications/[id]` | 标记已读：`{ "read": true }` |
+
+通知独立于日历任务，不参与排程、冲突检测或完成统计；默认 24 小时过期。`GET /api/state` 只返回当前未读且未过期的通知。
 
 ### 任务
 
@@ -96,6 +114,27 @@ Authorization: Bearer dmak_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 | POST | `/api/chat` | 与内置 AI 对话（支持 `mode: plan / review / weekly-review`、`stream: true`） |
 | GET | `/api/weather` | 天气摘要 |
 
+### V3 新增端点
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET / POST | `/api/ai/providers` | 模型配置列表 / 新增（≤5 个，Key 只回末四位） |
+| PATCH / DELETE | `/api/ai/providers/[id]` | 修改 / 删除；`apiKey: ''` 表示清除 |
+| POST | `/api/ai/providers/[id]/test` | 测试连接，10s 超时 |
+| POST | `/api/tasks/reschedule` | 断点重排：`{ date, energy? }`，只动 `fixed=false` 的未完成任务 |
+| GET | `/api/tasks/conflicts?date=` | 同日时间重叠 |
+| POST | `/api/chat` | 加 `confirm: 'always'` 返回 `pending` + `previewId`，不落库；带 `previewId` 再调一次才执行 |
+| GET / PUT | `/api/journal?date=` / `/api/journal` | 日记读取 / upsert |
+| GET / POST | `/api/goals` | 目标列表 / 新建 |
+| PATCH / DELETE | `/api/goals/[id]` | 修改 / 删除（任务脱钩，不级联删除） |
+| GET / POST | `/api/inbox/token` | 获取 / 重置捕获令牌 |
+| POST | `/api/inbox/[token]` | 免登录捕获（不需要 Authorization，30 次/分钟/IP） |
+| POST | `/api/templates/apply` | 应用模板 `{ id, startDate? }` |
+| GET | `/api/calendar/export` | 导出 `.ics` |
+| POST | `/api/calendar/import` | 导入 `.ics` `{ ics, goalId? }` |
+
+> 重排与冲突接口由外部 agent 直接调用时不需要走 `/api/chat`；`plan_day` 仍适合「整日重新规划」这类需要语言理解的场景。
+
 ### Key 管理（通常只在设置页用）
 
 | 方法 | 路径 | 说明 |
@@ -116,7 +155,16 @@ curl -s "$DAYMIND_BASE/api/auth/me" -H "Authorization: Bearer $DAYMIND_KEY"
 curl -s "$DAYMIND_BASE/api/state" -H "Authorization: Bearer $DAYMIND_KEY"
 ```
 
-### 4.2 创建一条明日任务
+### 4.2 发送一条灵动岛提醒
+
+```bash
+curl -s -X POST "$DAYMIND_BASE/api/notifications" \
+  -H "Authorization: Bearer $DAYMIND_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"任务回顾","body":"回顾一下《项目复盘》，建议先复核关键结论。","level":"info","dedupeKey":"verbot-task-123-run-456","expiresAt":"2026-11-28T10:00:00Z"}'
+```
+
+### 4.3 创建一条明日任务
 
 ```bash
 curl -s -X POST "$DAYMIND_BASE/api/tasks" \
@@ -125,7 +173,7 @@ curl -s -X POST "$DAYMIND_BASE/api/tasks" \
   -d '{"title":"项目复盘","date":"2026-11-20","time":"15:00","desc":"","priority":"high"}'
 ```
 
-### 4.3 帮用户打卡
+### 4.4 帮用户打卡
 
 ```bash
 curl -s -X POST "$DAYMIND_BASE/api/habits/<habitId>/toggle" \
@@ -134,9 +182,9 @@ curl -s -X POST "$DAYMIND_BASE/api/habits/<habitId>/toggle" \
   -d '{"date":"2026-11-19","checked":true}'
 ```
 
-### 4.4 让 DayMind 内置 AI 动手（ops 协议）
+### 4.5 让 DayMind 内置 AI 动手（ops 协议）
 
-`POST /api/chat` 的模型输出里可携带 `ops` 数组（完成/改期/删除任务、打卡、建重复任务、改偏好），由 DayMind 白名单执行。外部 agent 也可以直接复用这套对话接口：
+`POST /api/chat` 的模型输出里可携带 `ops` 数组，由 DayMind 白名单执行。外部 agent 也可以直接复用这套对话接口：
 
 ```bash
 curl -s -X POST "$DAYMIND_BASE/api/chat" \
@@ -149,9 +197,25 @@ curl -s -X POST "$DAYMIND_BASE/api/chat" \
   }'
 ```
 
-返回的 `data.opsApplied` 会告诉你有几条指令成功、几条失败。
+当前 ops 白名单（11 种）：
 
-### 4.5 Node.js 最小客户端
+| 指令 | 参数 | 典型话术 |
+| --- | --- | --- |
+| `create_task` | `title, time, date?, desc?, priority?, estimatedMinutes?, location?` | 「明天下午三点加个会」 |
+| `complete_task` | `target`(短 ID) | 「写完了」 |
+| `uncomplete_task` | `target` | 「那个先别标完成」 |
+| `update_task` | `target, time?, title?, date?, desc?, priority?, estimatedMinutes?, location?, reminderAt?` | 「推迟到 4 点」「标成高优先级」 |
+| `delete_task` | `target` | 「取消明天的聚餐」 |
+| `add_subtask` | `target, title` | 「把写报告拆成三步」 |
+| `toggle_habit_check` | `habit, date?, checked?` | 「帮我打卡阅读」 |
+| `update_habit` | `habit, name?, icon?, color?` | 「把阅读习惯改名成读书」 |
+| `delete_habit` | `habit` | 「删掉喝水这个习惯」 |
+| `create_recurring_task` | `title, time, repeatRule, startDate?, desc?` | 「每周一三五晚七点跑步」 |
+| `update_preferences` | `tone?, detailed?, city?` | 「以后简洁点」「我在深圳」 |
+
+返回的 `data.opsApplied` 会告诉你有几条指令成功、几条失败；失败原因会写进 `reply`（例如「找不到编号 #9（未执行）」）。`target` 只能是本次上下文注入的短 ID（`#1..#n`），服务端会强制 `userId` 归属校验。
+
+### 4.6 Node.js 最小客户端
 
 ```js
 const BASE = 'http://127.0.0.1:3000';
@@ -175,9 +239,10 @@ console.log(`今天有 ${state.tasks.length} 条任务`);
 
 1. **Key 等同密码**：不要提交进 Git、不要写进前端代码，放在环境变量或密钥管理里；
 2. 一个系统一把 Key，命名写清用途，出问题只吊销那一把；
-3. 定期看列表里的「最近使用」时间，异常立即吊销；
-4. 对外暴露 DayMind 时（反向代理），建议只放行 `/api/*` 且强制 HTTPS；
-5. 写操作有跨站守卫与限流（chat 20 次/分钟、export 10 次/分钟），脚本请做退避重试。
+3. **按最小权限选 scope**：只读脚本给 `read`，需要写数据才给 `write`，导出备份才给 `admin`；
+4. 定期看列表里的「最近使用」时间，异常立即吊销；
+5. 对外暴露 DayMind 时（反向代理），建议只放行 `/api/*` 且强制 HTTPS；
+6. 写操作有跨站守卫与限流（chat 20 次/分钟、export 10 次/分钟），脚本请做退避重试。
 
 ## 6. 常见问题
 

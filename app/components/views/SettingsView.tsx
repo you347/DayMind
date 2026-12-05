@@ -1,10 +1,16 @@
 'use client';
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import { BellRing, Download, HardDrive, MapPin, MessageSquare, MonitorDown, Sliders, User, Volume2, VolumeX } from 'lucide-react';
+import { BellRing, Download, HardDrive, MapPin, MessageSquare, MonitorDown, Palette, ShieldCheck, Sliders, User, Volume2, VolumeX } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { playChime, primeChime } from '../../../lib/chime';
 import AccountSection from '../AccountSection';
+import AiProviderSection from '../AiProviderSection';
 import ApiKeySection from '../ApiKeySection';
+import BackupSection from '../BackupSection';
+import InboxLinkSection from '../InboxLinkSection';
+import SessionSection from '../SessionSection';
+import TemplatePicker from '../TemplatePicker';
+import ThemeSwitcher from '../ThemeSwitcher';
 
 type PermissionState = NotificationPermission | 'unsupported';
 
@@ -64,6 +70,43 @@ export default function SettingsView() {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
+  const [geoState, setGeoState] = useState<
+    'idle' | 'locating' | 'denied' | 'unavailable' | 'timeout' | 'insecure'
+  >('idle');
+
+  const hasCoords = preferences.latitude != null && preferences.longitude != null;
+
+  const handleUseCurrentLocation = () => {
+    // 浏览器只在安全上下文（HTTPS 或 localhost）开放定位；局域网 http://IP 会被直接拒绝
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setGeoState('insecure');
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoState('unavailable');
+      return;
+    }
+    setGeoState('locating');
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        updatePreferences({
+          latitude: Number(position.coords.latitude.toFixed(4)),
+          longitude: Number(position.coords.longitude.toFixed(4)),
+          city: '',
+        });
+        setGeoState('idle');
+      },
+      (error) =>
+        setGeoState(
+          error.code === error.PERMISSION_DENIED
+            ? 'denied'
+            : error.code === error.TIMEOUT
+              ? 'timeout'
+              : 'unavailable',
+        ),
+      { timeout: 8000, maximumAge: 600000, enableHighAccuracy: false },
+    );
+  };
 
   // 捕获浏览器安装事件：可用时展示「安装应用」入口
   useEffect(() => {
@@ -118,9 +161,30 @@ export default function SettingsView() {
         <p className="text-xs text-slate-400 mt-1">所有修改会自动保存到本机数据库，刷新后依然生效。</p>
       </header>
 
+      <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[24px] p-5 flex flex-col gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <Palette size={18} />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-slate-700">外观主题</h3>
+            <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+              选择晨光、深夜或跟随系统配色，切换后立即生效并在下次打开时保持。
+            </p>
+          </div>
+        </div>
+        <ThemeSwitcher />
+      </section>
+
       <AccountSection />
 
+      <TemplatePicker onApplied={() => void useAppStore.getState().bootstrap()} />
+
       <ApiKeySection />
+
+      <AiProviderSection />
+
+      <InboxLinkSection />
 
       <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[32px] p-6 flex flex-col sm:flex-row sm:items-center gap-5 sm:justify-between">
         <div className="flex items-center gap-4">
@@ -153,19 +217,51 @@ export default function SettingsView() {
           <div className="min-w-0">
             <p className="text-sm font-bold text-slate-700">天气城市</p>
             <p className="text-xs text-slate-500 mt-0.5">
-              AI 规划时会参考这里的天气；留空则使用服务端 WEATHER_CITY（未配置时默认北京）。
+              {geoState === 'insecure'
+                ? '当前访问地址不支持浏览器定位（需要 HTTPS 或 localhost），请改用 http://localhost:3000 打开。'
+                : geoState === 'denied'
+                  ? '定位权限被拒绝，请在浏览器站点设置中允许定位，或手动输入城市。'
+                  : geoState === 'timeout'
+                    ? '定位超时，请重试或手动输入城市。'
+                    : geoState === 'unavailable'
+                      ? '无法获取当前位置，请手动输入城市。'
+                      : hasCoords
+                        ? `已使用当前位置（${preferences.latitude?.toFixed(4)}，${preferences.longitude?.toFixed(4)}）。坐标只保存在本机。`
+                        : 'AI 规划时会参考这里的天气；留空则使用服务端 WEATHER_CITY（未配置时默认北京）。'}
             </p>
           </div>
         </div>
-        <input
-          type="text"
-          value={preferences.city}
-          onChange={(event) => updatePreferences({ city: event.target.value })}
-          placeholder="例如：北京"
-          maxLength={40}
-          aria-label="天气城市"
-          className="w-full sm:w-48 shrink-0 bg-white/70 border border-white rounded-xl px-3 py-2 text-sm font-bold text-slate-800 outline-none focus:border-blue-400 transition-colors"
-        />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+          <input
+            type="text"
+            value={preferences.city}
+            onChange={(event) =>
+              updatePreferences({ city: event.target.value, latitude: null, longitude: null })
+            }
+            placeholder="例如：北京"
+            maxLength={40}
+            aria-label="天气城市"
+            className="w-full sm:w-48 bg-white/70 border border-white rounded-xl px-3 py-2 text-sm font-bold text-slate-800 outline-none focus:border-blue-400 transition-colors"
+          />
+          {hasCoords ? (
+            <button
+              type="button"
+              onClick={() => updatePreferences({ latitude: null, longitude: null })}
+              className="bg-white/70 text-slate-600 text-sm font-bold px-4 py-2 rounded-xl border border-white hover:bg-white transition-colors"
+            >
+              清除定位
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleUseCurrentLocation}
+              disabled={geoState === 'locating'}
+              className="bg-blue-600 text-white text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
+            >
+              {geoState === 'locating' ? '定位中…' : '使用当前位置'}
+            </button>
+          )}
+        </div>
       </section>
 
       <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[32px] p-8 space-y-8">
@@ -225,6 +321,36 @@ export default function SettingsView() {
               <span
                 className={`block w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${
                   preferences.detailed ? 'translate-x-6' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 p-4 bg-white/40 rounded-2xl border border-white">
+            <div className="flex items-center gap-3">
+              <ShieldCheck size={18} className="text-slate-400" />
+              <div>
+                <p className="text-sm font-bold text-slate-700">执行前先确认 AI 的改动</p>
+                <p className="text-xs text-slate-500">
+                  开启后 AI 会先列出将要新增/修改/删除的内容，确认后才落库。
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={preferences.confirmBeforeApply}
+              aria-label="执行前先确认 AI 的改动"
+              onClick={() =>
+                updatePreferences({ confirmBeforeApply: !preferences.confirmBeforeApply })
+              }
+              className={`w-12 h-6 rounded-full relative p-1 shrink-0 transition-colors ${
+                preferences.confirmBeforeApply ? 'bg-blue-500' : 'bg-slate-200'
+              }`}
+            >
+              <span
+                className={`block w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${
+                  preferences.confirmBeforeApply ? 'translate-x-6' : 'translate-x-0'
                 }`}
               />
             </button>
@@ -333,6 +459,10 @@ export default function SettingsView() {
           {exporting ? '导出中…' : '导出全部数据'}
         </button>
       </section>
+
+      <BackupSection />
+
+      <SessionSection />
 
       {installEvent && (
         <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[24px] p-5 flex flex-col sm:flex-row sm:items-center gap-4">

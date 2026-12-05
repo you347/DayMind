@@ -10,6 +10,9 @@ const DEFAULT_PREFERENCES: Preferences = {
   detailed: false,
   reminderSound: true,
   city: '',
+  latitude: null,
+  longitude: null,
+  confirmBeforeApply: true,
 };
 
 /** 偏好与能量的写入做轻量防抖，避免滑杆拖动产生大量请求 */

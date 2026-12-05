@@ -1,7 +1,7 @@
 // app/types.ts
 import type { RepeatRule } from '../lib/repeat';
 
-export type ViewType = 'today' | 'calendar' | 'insights' | 'habits' | 'settings';
+export type ViewType = 'today' | 'calendar' | 'insights' | 'habits' | 'journal' | 'settings';
 
 export type Mood = 'happy' | 'sad' | 'anxious' | 'tired' | 'focused' | 'peaceful';
 
@@ -38,9 +38,13 @@ export interface TaskData {
   priority?: TaskPriority;
   estimatedMinutes?: number;
   reminderAt?: string | null;
-  source?: 'ai' | 'user' | 'seed';
+  source?: 'ai' | 'user' | 'seed' | 'import' | 'template';
   /** 重复规则；重复任务在创建时已展开为具体日期的独立条目 */
   repeatRule?: RepeatRule;
+  /** 固定时间（课程/会议）：一键重排时不移动 */
+  fixed?: boolean;
+  /** 归属目标 / 项目 */
+  goalId?: string | null;
   subtasks?: SubtaskData[];
 }
 
@@ -57,6 +61,9 @@ export interface TaskDraft {
   reminderAt?: string | null;
   /** 新建任务时的重复规则（编辑已有任务不会改变规则） */
   repeatRule?: RepeatRule;
+  /** 固定时间：新建时默认 true，AI / 模板 / 导入默认 false */
+  fixed?: boolean;
+  goalId?: string | null;
 }
 
 /** 用户偏好，持久化在本地 */
@@ -70,6 +77,12 @@ export interface Preferences {
   reminderSound: boolean;
   /** 天气城市；空字符串表示使用服务端 WEATHER_CITY，未配置时默认北京 */
   city: string;
+  /** 浏览器定位保存的纬度；null 表示未设置 */
+  latitude: number | null;
+  /** 浏览器定位保存的经度；null 表示未设置 */
+  longitude: number | null;
+  /** AI 产出计划时是否先预览再落库 */
+  confirmBeforeApply: boolean;
 }
 
 /** 天气图标大类，由客户端映射成具体图标 */
@@ -111,6 +124,25 @@ export interface ChatMessage {
   showTasks?: boolean;
 }
 
+/** 确认卡片里单条改动的人类可读摘要 */
+export interface ChatPendingOp {
+  type: string;
+  /** 如「把「周报」改到 15:00」 */
+  summary: string;
+  kind: 'create' | 'update' | 'delete' | 'check';
+}
+
+/** 服务端暂存、等待用户确认的一次改动（confirm=always 时返回） */
+export interface ChatPending {
+  previewId: string;
+  /** 整日重排计划；只有 plan 模式会有 */
+  plan: TaskData[] | null;
+  ops: ChatPendingOp[];
+  habits: { name: string; icon: string; color: string }[];
+  /** 过期时间（ISO）；前端据此提示「预览已过期」 */
+  expiresAt: string;
+}
+
 /** /api/chat 成功时的数据结构 */
 export interface ChatReply {
   reply: string;
@@ -121,6 +153,8 @@ export interface ChatReply {
   opsApplied: { ok: number; failed: number };
   meta: { mood: Mood; energy: number } | null;
   planApplied: boolean;
+  /** confirm=always 且有待执行内容时返回；此时数据尚未落库 */
+  pending?: ChatPending | null;
 }
 
 /** 当前登录账号的公开信息（不含任何凭据） */
@@ -133,14 +167,29 @@ export interface Account {
   emailVerified: boolean;
 }
 
+export type NotificationLevel = 'info' | 'success' | 'warning';
+
+/** 灵动岛通知；与日历任务分离，不参与排程与完成统计 */
+export interface NotificationData {
+  id: string;
+  title: string;
+  body: string;
+  level: NotificationLevel;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
 /** GET /api/state 返回的完整快照 */
 export interface AppSnapshot {
   tasks: TaskData[];
+  notifications: NotificationData[];
   chatHistory: ChatMessage[];
   preferences: Preferences;
   energy: number;
   mood: Mood;
   account: Account;
+  /** 本次快照任务窗口；window=all 时为 null 表示全量 */
+  taskWindow?: { from: string | null; to: string | null } | null;
 }
 
 /** 进行中的番茄专注（仅存在于当前会话，不持久化） */
@@ -181,4 +230,63 @@ export interface HabitData {
   createdAt: string;
   /** 最近约 90 天的打卡日期（YYYY-MM-DD，升序） */
   checks: string[];
+}
+
+// ───────────────────────────── V3 ─────────────────────────────
+
+/** 模型服务配置（Key 只回末四位，永不回原值） */
+export interface AiProviderData {
+  id: string;
+  name: string;
+  kind: 'local' | 'cloud';
+  baseUrl: string;
+  model: string;
+  isDefault: boolean;
+  /** 形如 ••••abcd；没有 Key 时为空字符串 */
+  apiKeyHint: string;
+  lastTestedAt: string | null;
+  lastTestOk: boolean | null;
+  lastTestError: string | null;
+  createdAt: string;
+}
+
+/** 每日日记：一天一条，可反复编辑 */
+export interface JournalEntryData {
+  date: string;
+  content: string;
+  mood: Mood | null;
+  energy: number | null;
+  updatedAt: string;
+}
+
+export type GoalStatus = 'active' | 'done' | 'archived';
+
+/** 长期目标 / 项目 */
+export interface GoalData {
+  id: string;
+  title: string;
+  desc: string;
+  color: HabitColor;
+  targetDate: string | null;
+  status: GoalStatus;
+  createdAt: string;
+  /** 列表页统计；服务端聚合后返回 */
+  taskCount?: number;
+  completedCount?: number;
+}
+
+/** 同日任务时间重叠 */
+export interface TaskConflict {
+  a: string;
+  b: string;
+  overlapMinutes: number;
+  /** 重叠起始时间 HH:mm */
+  at: string;
+}
+
+/** 一次断点重排的结果 */
+export interface RescheduleResult {
+  moved: { id: string; title: string; from: string; to: string }[];
+  overflow: { id: string; title: string; toDate: string }[];
+  reasons: string[];
 }

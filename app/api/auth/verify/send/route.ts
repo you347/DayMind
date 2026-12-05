@@ -12,8 +12,11 @@ export async function POST(request: Request): Promise<NextResponse> {
   const blocked = guardWrite(request);
   if (blocked) return blocked;
 
-  const auth = await requireUser();
+  const auth = await requireUser({ admin: true });
   if (!auth.user) return auth.response;
+  if (auth.viaApiKey) {
+    return fail(403, 'KEY_SCOPE_FORBIDDEN', 'API Key 不能执行账号安全操作，请用浏览器登录');
+  }
 
   // 已验证的账号不必占用发送配额（限流比业务校验更早生效）
   if (auth.user.emailVerified) {

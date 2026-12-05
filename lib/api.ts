@@ -1,12 +1,17 @@
 import {
+  AiProviderData,
   AppSnapshot,
   ChatReply,
   FocusSessionRecord,
+  GoalData,
   HabitData,
   HabitColor,
+  JournalEntryData,
   Mood,
   MoodLogRecord,
   Preferences,
+  RescheduleResult,
+  TaskConflict,
   TaskData,
   TaskDraft,
   WeatherSummary,
@@ -267,6 +272,8 @@ export async function requestChatStream(
   targetDate: string | undefined,
   onDelta: (text: string) => void,
   mode: 'plan' | 'review' | 'weekly-review' = 'plan',
+  /** always = 先返回 pending 预览，确认后才落库；auto/不传 = 与改造前一致直接执行 */
+  confirm?: 'auto' | 'always',
 ): Promise<ChatReply> {
   let response: Response;
   try {
@@ -281,6 +288,7 @@ export async function requestChatStream(
         preferences,
         stream: true,
         mode,
+        confirm,
       }),
       signal: AbortSignal.timeout(CLIENT_TIMEOUT_MS),
     });
@@ -352,14 +360,37 @@ export async function requestChatStream(
   return final;
 }
 
-/** 读取天气；失败由调用方决定是否隐藏，不弹错误 */
-export function requestWeather(city?: string): Promise<WeatherSummary> {
-  const query = city?.trim() ? `?city=${encodeURIComponent(city.trim())}` : '';
-  return requestJson<WeatherSummary>(`/api/weather${query}`, { method: 'GET' }, 10_000);
+export interface WeatherCoords {
+  latitude: number;
+  longitude: number;
+}
+
+/** 读取天气；有坐标时优先按坐标查询，失败由调用方决定是否隐藏，不弹错误 */
+export function requestWeather(city?: string, coords?: WeatherCoords): Promise<WeatherSummary> {
+  const params = new URLSearchParams();
+  if (city?.trim()) params.set('city', city.trim());
+  if (coords) {
+    params.set('lat', String(coords.latitude));
+    params.set('lon', String(coords.longitude));
+  }
+  const query = params.toString();
+  return requestJson<WeatherSummary>(
+    `/api/weather${query ? `?${query}` : ''}`,
+    { method: 'GET' },
+    10_000,
+  );
 }
 
 export function requestState(): Promise<AppSnapshot> {
   return requestJson<AppSnapshot>('/api/state', { method: 'GET' });
+}
+
+export function dismissNotification(id: string): Promise<{ id: string; read: true }> {
+  return requestJson<{ id: string; read: true }>(`/api/notifications/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ read: true }),
+  });
 }
 
 /** 新建任务；重复规则会展开成多条独立任务，因此返回数组 */
@@ -455,10 +486,13 @@ export function toggleHabitCheck(
 }
 
 /** 外部智能体接入凭证（列表只含前缀，不含可用 token） */
+export type ApiKeyScope = 'read' | 'write' | 'admin';
+
 export interface ApiKeyRecord {
   id: string;
   name: string;
   prefix: string;
+  scope: ApiKeyScope;
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
@@ -469,11 +503,14 @@ export function fetchApiKeys(): Promise<{ keys: ApiKeyRecord[] }> {
 }
 
 /** 创建 Key：返回的 token 明文只出现这一次，前端必须提示用户立即保存 */
-export function createApiKey(name: string): Promise<{ token: string; key: ApiKeyRecord }> {
+export function createApiKey(
+  name: string,
+  scope: ApiKeyScope = 'write',
+): Promise<{ token: string; key: ApiKeyRecord }> {
   return requestJson<{ token: string; key: ApiKeyRecord }>('/api/keys', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, scope }),
   });
 }
 
@@ -503,4 +540,302 @@ export function patchSubtask(
 
 export function deleteSubtask(subtaskId: string): Promise<TaskData> {
   return requestJson<TaskData>(`/api/subtasks/${subtaskId}`, { method: 'DELETE' });
+}
+
+// ───────────────────────── V3 ─────────────────────────
+
+export interface AiProviderInput {
+  name: string;
+  kind: 'local' | 'cloud';
+  baseUrl: string;
+  /** 只写不读；传空字符串表示清除，不传表示保持不变 */
+  apiKey?: string;
+  model: string;
+  isDefault?: boolean;
+}
+
+export interface AiProviderTestResult {
+  ok: boolean;
+  latencyMs?: number;
+  /** 上游真实返回的模型名，便于确认填对了 */
+  model?: string;
+  error?: string;
+}
+
+export function fetchAiProviders(): Promise<{ providers: AiProviderData[] }> {
+  return requestJson<{ providers: AiProviderData[] }>('/api/ai/providers', { method: 'GET' });
+}
+
+export function createAiProvider(input: AiProviderInput): Promise<{ provider: AiProviderData }> {
+  return requestJson<{ provider: AiProviderData }>('/api/ai/providers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateAiProvider(
+  id: string,
+  patch: Partial<AiProviderInput>,
+): Promise<{ provider: AiProviderData }> {
+  return requestJson<{ provider: AiProviderData }>(`/api/ai/providers/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteAiProvider(id: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/api/ai/providers/${id}`, { method: 'DELETE' });
+}
+
+export function testAiProvider(id: string): Promise<AiProviderTestResult> {
+  // 上游探测 10s 超时，这里留出建连与序列化余量
+  return requestJson<AiProviderTestResult>(
+    `/api/ai/providers/${id}/test`,
+    { method: 'POST' },
+    20_000,
+  );
+}
+
+export function rescheduleDay(date: string, energy?: number): Promise<RescheduleResult> {
+  return requestJson<RescheduleResult>('/api/tasks/reschedule', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ date, energy }),
+  });
+}
+
+export function fetchConflicts(date: string): Promise<{ conflicts: TaskConflict[] }> {
+  return requestJson<{ conflicts: TaskConflict[] }>(
+    `/api/tasks/conflicts?date=${encodeURIComponent(date)}`,
+    { method: 'GET' },
+  );
+}
+
+/**
+ * 确认后执行暂存的改动：复用 POST /api/chat，带 previewId 走同一套落库路径。
+ * 非流式即可；预览已过期会返回 PREVIEW_EXPIRED，不存在返回 PREVIEW_NOT_FOUND。
+ */
+export function applyChatPreview(previewId: string): Promise<ChatReply> {
+  return requestJson<ChatReply>('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages: [{ role: 'user', content: '确认执行' }],
+      previewId,
+    }),
+  });
+}
+
+export function fetchJournal(date: string): Promise<{ entry: JournalEntryData }> {
+  return requestJson<{ entry: JournalEntryData }>(
+    `/api/journal?date=${encodeURIComponent(date)}`,
+    { method: 'GET' },
+  );
+}
+
+export function saveJournal(input: {
+  date: string;
+  content: string;
+  mood?: Mood | null;
+  energy?: number | null;
+}): Promise<{ entry: JournalEntryData }> {
+  return requestJson<{ entry: JournalEntryData }>('/api/journal', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export function fetchGoals(): Promise<{ goals: GoalData[] }> {
+  return requestJson<{ goals: GoalData[] }>('/api/goals', { method: 'GET' });
+}
+
+export function createGoal(input: {
+  title: string;
+  desc?: string;
+  color?: string;
+  targetDate?: string;
+}): Promise<{ goal: GoalData }> {
+  return requestJson<{ goal: GoalData }>('/api/goals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateGoal(
+  id: string,
+  patch: Partial<Pick<GoalData, 'title' | 'desc' | 'color' | 'targetDate' | 'status'>>,
+): Promise<{ goal: GoalData }> {
+  return requestJson<{ goal: GoalData }>(`/api/goals/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteGoal(id: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/api/goals/${id}`, { method: 'DELETE' });
+}
+
+export function fetchInboxLink(): Promise<{ token: string; url: string }> {
+  return requestJson<{ token: string; url: string }>('/api/inbox/token', { method: 'GET' });
+}
+
+export function resetInboxToken(): Promise<{ token: string; url: string }> {
+  return requestJson<{ token: string; url: string }>('/api/inbox/token', { method: 'POST' });
+}
+
+/** 无会话也能调用的捕获接口，token 在路径里；401 不触发全局跳登录 */
+export function captureToInbox(
+  token: string,
+  input: { title: string; date?: string; time?: string },
+): Promise<{ task: TaskData }> {
+  return requestJson<{ task: TaskData }>(
+    `/api/inbox/${encodeURIComponent(token)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+    15_000,
+    false,
+  );
+}
+
+export function applyTemplate(
+  id: string,
+  startDate?: string,
+): Promise<{ createdTasks: number; createdHabits: number; skipped: number }> {
+  return requestJson<{ createdTasks: number; createdHabits: number; skipped: number }>(
+    '/api/templates/apply',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, startDate }),
+    },
+  );
+}
+
+export function importCalendarIcs(
+  ics: string,
+  goalId?: string,
+): Promise<{ imported: number; skipped: number }> {
+  return requestJson<{ imported: number; skipped: number }>(
+    '/api/calendar/import',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ics, goalId }),
+    },
+    30_000,
+  );
+}
+// ───────────────────────── 通知中心 ─────────────────────────
+
+export interface NotificationCenterItem {
+  id: string;
+  title: string;
+  body: string;
+  level: 'info' | 'success' | 'warning';
+  createdAt: string;
+  expiresAt: string | null;
+  read: boolean;
+}
+
+export function fetchNotificationCenter(): Promise<{ notifications: NotificationCenterItem[] }> {
+  return requestJson<{ notifications: NotificationCenterItem[] }>('/api/notifications', {
+    method: 'GET',
+  });
+}
+
+export function markAllNotificationsRead(): Promise<{ updated: number }> {
+  return requestJson<{ updated: number }>('/api/notifications', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ readAll: true }),
+  });
+}
+
+// ───────────────────────── 登录会话与安全事件 ─────────────────────────
+
+export interface SessionInfo {
+  id: string;
+  userAgent: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  current: boolean;
+}
+
+export interface LoginEventInfo {
+  id: string;
+  email: string;
+  success: boolean;
+  reason: string | null;
+  ip: string;
+  createdAt: string;
+}
+
+export function fetchSessions(): Promise<{ sessions: SessionInfo[]; events: LoginEventInfo[] }> {
+  return requestJson<{ sessions: SessionInfo[]; events: LoginEventInfo[] }>(
+    '/api/auth/sessions',
+    { method: 'GET' },
+  );
+}
+
+export function revokeSession(id: string): Promise<{ revoked: boolean }> {
+  return requestJson<{ revoked: boolean }>(`/api/auth/sessions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+// ───────────────────────── 备份导入 ─────────────────────────
+
+export interface BackupImportResult {
+  mode: 'merge' | 'replace';
+  imported: {
+    tasks: number;
+    habits: number;
+    habitChecks: number;
+    focusSessions: number;
+    moodLogs: number;
+    chatMessages: number;
+    goals: number;
+    journalEntries: number;
+  };
+  skipped: {
+    tasks: number;
+    habits: number;
+    focusSessions: number;
+    moodLogs: number;
+    chatMessages: number;
+    goals: number;
+    journalEntries: number;
+  };
+}
+
+export async function importBackupFile(
+  file: File,
+  mode: 'merge' | 'replace',
+  confirmReplace?: boolean,
+): Promise<BackupImportResult> {
+  const text = await file.text();
+  let backup: unknown;
+  try {
+    backup = JSON.parse(text);
+  } catch {
+    throw new Error('备份文件不是合法 JSON');
+  }
+  return requestJson<BackupImportResult>(
+    '/api/import',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ backup, mode, confirmReplace }),
+    },
+    60_000,
+  );
 }

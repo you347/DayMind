@@ -12,7 +12,10 @@ import {
 } from 'lucide-react';
 import { isTaskOnDate, useAppStore } from '../../store/useAppStore';
 import { dateKeyFromOffset, todayKey } from '../../../lib/date';
-import { requestChatStream } from '../../../lib/api';
+import { ApiError, applyChatPreview, requestChatStream } from '../../../lib/api';
+import type { ChatPending } from '../../types';
+import ChatPreviewCard from '../ChatPreviewCard';
+import DailyRitualCard from '../DailyRitualCard';
 import ScheduleCard from '../ScheduleCard';
 import WeatherCard from '../WeatherCard';
 
@@ -37,6 +40,10 @@ export default function ChatView() {
   const [query, setQuery] = useState('');
   /** 流式回复进行中的已上屏文本（null = 尚未有增量，显示骨架屏） */
   const [streamText, setStreamText] = useState<string | null>(null);
+  /** 待确认的 AI 改动；同一时间只保留一个（新预览直接覆盖旧的） */
+  const [pending, setPending] = useState<ChatPending | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
   const chatHistory = useAppStore((state) => state.chatHistory);
   const tasks = useAppStore((state) => state.tasks);
   const sending = useAppStore((state) => state.sending);
@@ -62,6 +69,10 @@ export default function ChatView() {
   const todayTasks = useMemo(
     () => tasks.filter((task) => isTaskOnDate(task, today)),
     [tasks, today],
+  );
+  const todayCompleted = useMemo(
+    () => todayTasks.filter((task) => task.completed).length,
+    [todayTasks],
   );
 
   // 快捷键 / 通过自定义事件把焦点送回聊天输入框
@@ -95,7 +106,7 @@ export default function ChatView() {
   useEffect(() => {
     if (!pinnedToBottom.current) return;
     bottomRef.current?.scrollIntoView({ block: 'end' });
-  }, [chatHistory.length, sending]);
+  }, [chatHistory.length, sending, pending]);
 
   const send = async (rawText: string, targetDate?: string, mode: ChatMode = 'plan') => {
     const text = rawText.trim();
@@ -114,6 +125,9 @@ export default function ChatView() {
 
     setInputValue('');
     setFailedPrompt(null);
+    // 新一轮请求开始即丢弃旧的预览卡，避免两次改动的上下文串在一起
+    setPending(null);
+    setApplyError(null);
     streamBuffer.current = '';
     setStreamText(null);
     pinnedToBottom.current = true;
@@ -140,7 +154,15 @@ export default function ChatView() {
           }, 50);
         },
         mode,
+        preferences.confirmBeforeApply ? 'always' : 'auto',
       );
+      // 有预览时数据还没落库：先展示确认卡，确认后再走同一条收尾逻辑
+      if (data.pending) {
+        setPending(data.pending);
+        setApplyError(null);
+        replaceLastMessage(data.reply, false);
+        return;
+      }
       if (data.meta) applyMeta(data.meta);
       if (data.plan && data.plan.length > 0) applyPlan(data.plan);
       // ops 直接改了服务端数据（完成/改期/删除/重复任务），拉一次快照让界面同步
@@ -169,6 +191,47 @@ export default function ChatView() {
 
   const handleSend = () => void send(inputValue);
 
+  /** 确认执行预览里的改动：服务端用 previewId 重放同一套落库逻辑 */
+  const handleConfirmPending = async () => {
+    if (!pending || applying) return;
+    setApplying(true);
+    setSending(true);
+    setApplyError(null);
+
+    try {
+      const data = await applyChatPreview(pending.previewId);
+      if (data.meta) applyMeta(data.meta);
+      if (data.plan && data.plan.length > 0) applyPlan(data.plan);
+      if (data.opsApplied && data.opsApplied.ok + data.opsApplied.failed > 0) {
+        void useAppStore.getState().bootstrap();
+      }
+      replaceLastMessage(data.reply, data.planApplied);
+      setPending(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知错误';
+      if (
+        error instanceof ApiError &&
+        (error.code === 'PREVIEW_EXPIRED' || error.code === 'PREVIEW_NOT_FOUND')
+      ) {
+        // 预览已不可用：卡片没有重试价值，直接清掉并提示重新发起
+        setPending(null);
+        replaceLastMessage(`${message}。请重新发送一次请求。`, false);
+      } else {
+        setApplyError(message);
+      }
+    } finally {
+      setApplying(false);
+      setSending(false);
+    }
+  };
+
+  const handleCancelPending = () => {
+    if (applying) return;
+    setPending(null);
+    setApplyError(null);
+    replaceLastMessage('已取消，没有做任何改动', false);
+  };
+
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -178,6 +241,18 @@ export default function ChatView() {
   return (
     <div className="flex-1 h-full relative overflow-hidden flex flex-col">
       <WeatherCard />
+      <DailyRitualCard
+        total={todayTasks.length}
+        completed={todayCompleted}
+        disabled={sending}
+        onStart={(kind) =>
+          void send(
+            kind === 'morning' ? '帮我制定今天的学习与工作计划' : '帮我复盘一下今天',
+            undefined,
+            kind === 'morning' ? 'plan' : 'review',
+          )
+        }
+      />
       <div
         ref={scrollRef}
         onScroll={handleScroll}
@@ -302,6 +377,16 @@ export default function ChatView() {
             </div>
           );
         })}
+
+        {pending && (
+          <ChatPreviewCard
+            pending={pending}
+            onConfirm={() => void handleConfirmPending()}
+            onCancel={handleCancelPending}
+            busy={applying}
+            error={applyError}
+          />
+        )}
 
         {failedPrompt && (
           <button

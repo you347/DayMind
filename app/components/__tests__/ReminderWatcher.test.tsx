@@ -12,6 +12,9 @@ const basePreferences = {
   detailed: false,
   reminderSound: false,
   city: '',
+  latitude: null,
+  longitude: null,
+  confirmBeforeApply: true,
 };
 
 function task(overrides: Partial<TaskData>): TaskData {
@@ -30,6 +33,13 @@ function task(overrides: Partial<TaskData>): TaskData {
 }
 
 beforeEach(() => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: vi.fn((key: string) => storage.get(key) ?? null),
+    setItem: vi.fn((key: string, value: string) => storage.set(key, value)),
+    removeItem: vi.fn((key: string) => storage.delete(key)),
+    clear: vi.fn(() => storage.clear()),
+  });
   localStorage.clear();
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-17T10:00:00'));
@@ -40,6 +50,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 describe('ReminderWatcher 到点提醒', () => {

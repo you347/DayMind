@@ -8,7 +8,7 @@ import {
   CloudSnow,
   Sun,
 } from 'lucide-react';
-import { requestWeather } from '../../lib/api';
+import { requestWeather, type WeatherCoords } from '../../lib/api';
 import { useAppStore } from '../store/useAppStore';
 import { WeatherKind, WeatherSummary } from '../types';
 
@@ -30,27 +30,72 @@ const KIND_COLOR: Record<WeatherKind, string> = {
   storm: 'text-indigo-500',
 };
 
+/** 定位失败也静默回退，不阻塞天气卡片 */
+function getBrowserCoords(): Promise<WeatherCoords | null> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (position) =>
+        resolve({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        }),
+      () => resolve(null),
+      { timeout: 8000, maximumAge: 600000, enableHighAccuracy: false },
+    );
+  });
+}
+
 /** 聊天页顶部的今日天气卡片；天气不可用时整体隐藏 */
 export default function WeatherCard() {
   const city = useAppStore((state) => state.preferences.city);
-  // 连同城市一起存，切换城市时旧数据不会闪现
-  const [payload, setPayload] = useState<{ city: string; summary: WeatherSummary } | null>(null);
+  const latitude = useAppStore((state) => state.preferences.latitude);
+  const longitude = useAppStore((state) => state.preferences.longitude);
+  const updatePreferences = useAppStore((state) => state.updatePreferences);
+  // 连同请求标识一起存，切换城市/坐标时旧数据不会闪现
+  const [payload, setPayload] = useState<{ key: string; summary: WeatherSummary } | null>(null);
+
+  const requestKey =
+    latitude != null && longitude != null
+      ? `coords:${latitude.toFixed(4)},${longitude.toFixed(4)}`
+      : `city:${city}`;
 
   useEffect(() => {
     let active = true;
 
-    void requestWeather(city)
-      .then((next) => {
-        if (active) setPayload({ city, summary: next });
-      })
-      .catch(() => undefined);
+    const load = async () => {
+      let next: WeatherSummary;
+      if (latitude != null && longitude != null) {
+        next = await requestWeather(undefined, { latitude, longitude });
+      } else if (city.trim()) {
+        next = await requestWeather(city);
+      } else {
+        // 无城市也无坐标时尝试浏览器定位；授权成功后自动保存坐标，后续直接按坐标查询
+        const geo = await getBrowserCoords();
+        if (geo) {
+          updatePreferences({
+            latitude: Number(geo.latitude.toFixed(4)),
+            longitude: Number(geo.longitude.toFixed(4)),
+            city: '',
+          });
+          next = await requestWeather(undefined, geo);
+        } else {
+          next = await requestWeather(city);
+        }
+      }
+      if (active) setPayload({ key: requestKey, summary: next });
+    };
+
+    void load().catch(() => undefined);
 
     return () => {
       active = false;
     };
-  }, [city]);
+  }, [city, latitude, longitude, requestKey, updatePreferences]);
 
-  if (!payload || payload.city !== city || !payload.summary.available) return null;
+  if (!payload || payload.key !== requestKey || !payload.summary.available) return null;
   const summary = payload.summary;
   const today = summary.days[0];
   if (!today) return null;

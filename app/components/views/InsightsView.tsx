@@ -1,12 +1,16 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Flame, Timer, TrendingUp } from 'lucide-react';
+import { Activity, CalendarDays, CheckCircle2, Clock, Flame, Target, Timer, TrendingUp } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { recentDateKeys, toDateKey, weekdayLabel } from '../../../lib/date';
-import { fetchFocusSessions, fetchMoodLogs } from '../../../lib/api';
-import { FocusSessionRecord, Mood, MoodLogRecord, TaskData } from '../../types';
+import { fetchFocusSessions, fetchGoals, fetchHabits, fetchMoodLogs } from '../../../lib/api';
+import { buildFocusHeatmap, buildHourlyFocus, calcHabitRate } from '../../../lib/insights';
+import { FocusSessionRecord, GoalData, HabitData, Mood, MoodLogRecord, TaskData } from '../../types';
 
 type Range = 'week' | 'month';
+
+/** 热力等级 0-4 对应的底色，与 buildFocusHeatmap 的 level 一一对应 */
+const HEAT_CLASSES = ['bg-slate-100', 'bg-blue-100', 'bg-blue-300', 'bg-blue-500', 'bg-blue-700'] as const;
 
 const MOOD_LABEL: Record<Mood, string> = {
   happy: '愉悦',
@@ -36,13 +40,15 @@ export default function InsightsView() {
   const mood = useAppStore((state) => state.mood);
   const [focusSessions, setFocusSessions] = useState<FocusSessionRecord[]>([]);
   const [moodLogs, setMoodLogs] = useState<MoodLogRecord[]>([]);
+  const [goals, setGoals] = useState<GoalData[]>([]);
+  const [habits, setHabits] = useState<HabitData[]>([]);
   /** 以页面加载时刻为统计窗口基准，避免渲染期间调用 Date.now */
   const [nowTs] = useState(() => Date.now());
 
-  // 拉取最近 28 天真实专注记录（番茄钟落库），失败时保持为空
+  // 拉取最近 84 天真实专注记录（覆盖 12 周热力图，小时分布取其中近 28 天），失败时保持为空
   useEffect(() => {
     let alive = true;
-    fetchFocusSessions(28)
+    fetchFocusSessions(84)
       .then((rows) => {
         if (alive) setFocusSessions(rows);
       })
@@ -64,6 +70,43 @@ export default function InsightsView() {
       alive = false;
     };
   }, []);
+
+  // 目标进度只为「进行中」的目标展示；无目标时整块不渲染
+  useEffect(() => {
+    let alive = true;
+    fetchGoals()
+      .then(({ goals: rows }) => {
+        if (alive) setGoals(rows);
+      })
+      .catch((error) => console.error('[insights] load goals failed', error));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const activeGoals = useMemo(() => goals.filter((goal) => goal.status === 'active'), [goals]);
+
+  // 拉取习惯列表用于计算近 30 天完成率，失败时该区块不渲染
+  useEffect(() => {
+    let alive = true;
+    fetchHabits()
+      .then((rows) => {
+        if (alive) setHabits(rows);
+      })
+      .catch((error) => console.error('[insights] load habits failed', error));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const heatmap = useMemo(() => buildFocusHeatmap(focusSessions, 12, nowTs), [focusSessions, nowTs]);
+  const hourly = useMemo(() => buildHourlyFocus(focusSessions, 28, nowTs), [focusSessions, nowTs]);
+  const habitRates = useMemo(
+    () => habits.map((habit) => ({ habit, rate: calcHabitRate(habit, 30, nowTs) })),
+    [habits, nowTs],
+  );
+  const maxHourly = Math.max(...hourly, 1);
+  const heatmapTotal = heatmap.reduce((sum, day) => sum + day.minutes, 0);
 
   const stats = useMemo(() => {
     const isWeek = range === 'week';
@@ -142,7 +185,7 @@ export default function InsightsView() {
     <div className="flex-1 p-8 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
       <header className="flex justify-between items-end flex-wrap gap-4">
         <div>
-          <h2 className="text-2xl font-extrabold text-[#1E3A8A]">数据洞察</h2>
+          <h2 className="text-2xl font-extrabold text-[var(--ink-strong)]">数据洞察</h2>
           <p className="text-slate-500 text-sm mt-1">
             根据你的真实任务完成情况与当前状态自动生成
           </p>
@@ -249,7 +292,7 @@ export default function InsightsView() {
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-3xl font-black text-[#1E3A8A]">{energy}%</span>
+              <span className="text-3xl font-black text-[var(--ink-strong)]">{energy}%</span>
               <span className="text-[10px] text-slate-400 font-bold uppercase">
                 {MOOD_LABEL[mood]}
               </span>
@@ -321,6 +364,151 @@ export default function InsightsView() {
           hint="每天至少完成 1 个任务"
         />
       </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[32px] p-6 shadow-sm">
+          <div className="flex items-center justify-between gap-2 flex-wrap mb-5">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-blue-100 text-blue-600 rounded-xl">
+                <CalendarDays size={18} />
+              </div>
+              <h3 className="font-bold text-[var(--ink-strong)]">12 周专注热力图</h3>
+            </div>
+            <span className="text-[11px] font-bold text-slate-400">共 {heatmapTotal} 分钟</span>
+          </div>
+
+          <div className="overflow-x-auto pb-1">
+            <div className="grid grid-rows-7 grid-flow-col gap-1 w-max">
+              {heatmap.map((day) => (
+                <div
+                  key={day.date}
+                  title={`${day.date} · ${day.minutes > 0 ? `${day.minutes} 分钟` : '无专注'}`}
+                  className={`w-3.5 h-3.5 rounded-[3px] ${HEAT_CLASSES[day.level]} transition-transform hover:scale-125`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-1.5 mt-3 text-[10px] text-slate-400">
+            <span>少</span>
+            {HEAT_CLASSES.map((cls) => (
+              <span key={cls} className={`w-3 h-3 rounded-[3px] ${cls}`} />
+            ))}
+            <span>多</span>
+          </div>
+        </div>
+
+        <div className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[32px] p-6 shadow-sm">
+          <div className="flex items-center gap-3 mb-5">
+            <div className="p-2 bg-indigo-100 text-indigo-600 rounded-xl">
+              <Clock size={18} />
+            </div>
+            <h3 className="font-bold text-[var(--ink-strong)]">近 28 天专注时段分布</h3>
+          </div>
+
+          <div className="flex items-end justify-between gap-[3px] h-32">
+            {hourly.map((minutes, hour) => (
+              <div key={hour} className="flex-1 h-full flex flex-col items-center justify-end group">
+                <div
+                  title={`${hour}:00 · ${minutes > 0 ? `${minutes} 分钟` : '无记录'}`}
+                  className="w-full rounded-t bg-gradient-to-t from-indigo-500 to-indigo-300 transition-all duration-500 group-hover:brightness-110"
+                  style={{
+                    height:
+                      minutes > 0 ? `${Math.max(6, Math.round((minutes / maxHourly) * 100))}%` : '2px',
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-between mt-2 text-[9px] font-bold text-slate-400">
+            {[0, 6, 12, 18, 23].map((hour) => (
+              <span key={hour}>{hour}:00</span>
+            ))}
+          </div>
+          <p className="text-[10px] text-slate-400 mt-3">按专注会话开始时间归入对应小时</p>
+        </div>
+      </div>
+
+      {habits.length > 0 && (
+        <div className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[32px] p-6 shadow-sm">
+          <div className="flex items-center gap-3 mb-5">
+            <div className="p-2 bg-emerald-100 text-emerald-600 rounded-xl">
+              <Activity size={18} />
+            </div>
+            <h3 className="font-bold text-[var(--ink-strong)]">各习惯近 30 天完成率</h3>
+          </div>
+
+          <div className="space-y-4">
+            {habitRates.map(({ habit, rate }) => (
+              <div key={habit.id}>
+                <div className="flex items-center justify-between gap-3 mb-1.5">
+                  <span className="text-sm font-bold text-[var(--ink-strong)] truncate">{habit.name}</span>
+                  <span className="shrink-0 text-[11px] font-bold text-slate-400">{rate}%</span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label={`${habit.name} 近 30 天完成率`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={rate}
+                  className="h-2 rounded-full bg-slate-100 overflow-hidden"
+                >
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-300 transition-all duration-500"
+                    style={{ width: `${rate}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[10px] text-slate-400 mt-4">按最近 30 天打卡天数占比计算</p>
+        </div>
+      )}
+
+      {activeGoals.length > 0 && (
+        <div className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[32px] p-6 shadow-sm">
+          <div className="flex items-center gap-3 mb-5">
+            <div className="p-2 bg-blue-100 text-blue-600 rounded-xl">
+              <Target size={18} />
+            </div>
+            <h3 className="font-bold text-slate-700">目标进度</h3>
+          </div>
+
+          <div className="space-y-4">
+            {activeGoals.map((goal) => {
+              const total = goal.taskCount ?? 0;
+              const done = goal.completedCount ?? 0;
+              const percent = total > 0 ? Math.round((done / total) * 100) : 0;
+              return (
+                <div key={goal.id}>
+                  <div className="flex items-center justify-between gap-3 mb-1.5">
+                    <span className="text-sm font-bold text-slate-700 truncate">{goal.title}</span>
+                    <span className="shrink-0 text-[11px] font-bold text-slate-400">
+                      已完成 {done} / {total} · {percent}%
+                    </span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label={`${goal.title} 完成进度`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={percent}
+                    className="h-2 rounded-full bg-slate-100 overflow-hidden"
+                  >
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-blue-500 to-blue-300 transition-all duration-500"
+                      style={{ width: `${percent}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[10px] text-slate-400 mt-4">
+            只统计进行中的目标；已完成 / 已归档的目标不在此展示
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -341,7 +529,7 @@ function MetricCard({
       <div className="p-2.5 bg-blue-100 text-blue-600 rounded-xl shrink-0">{icon}</div>
       <div className="min-w-0">
         <p className="text-[11px] font-bold text-slate-400 uppercase">{label}</p>
-        <p className="text-xl font-black text-[#1E3A8A] truncate">{value}</p>
+        <p className="text-xl font-black text-[var(--ink-strong)] truncate">{value}</p>
         <p className="text-[10px] text-slate-400 mt-0.5">{hint}</p>
       </div>
     </div>

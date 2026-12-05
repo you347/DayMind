@@ -21,6 +21,14 @@ export function dateKeyOf(year: number, monthIndex: number, day: number): string
   return toDateKey(new Date(year, monthIndex, day));
 }
 
+/** 在指定日期键上加减天数（YYYY-MM-DD），用于把溢出任务顺延到次日 */
+export function shiftDateKey(dateKey: string, offsetDays: number): string {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() + offsetDays);
+  return toDateKey(date);
+}
+
 export function dateKeyFromOffset(offsetDays: number): string {
   const date = new Date();
   date.setDate(date.getDate() + offsetDays);

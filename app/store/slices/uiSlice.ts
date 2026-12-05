@@ -8,8 +8,10 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (set) => (
   activeView: 'today',
   selectedTaskId: null,
   sending: false,
+  commandOpen: false,
 
   setActiveView: (activeView) => set({ activeView }),
   selectTask: (selectedTaskId) => set({ selectedTaskId }),
   setSending: (sending) => set({ sending }),
+  setCommandOpen: (commandOpen) => set({ commandOpen }),
 });

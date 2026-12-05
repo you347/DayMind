@@ -1,6 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BellRing,
   Check,
   ChevronRight,
   Clock3,
@@ -12,6 +13,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import NotificationCenter from './NotificationCenter';
 import { fetchHabits, toggleHabitCheck } from '../../lib/api';
 import { todayKey } from '../../lib/date';
 import type { HabitData } from '../types';
@@ -72,6 +74,8 @@ function clampOffset(value: number): number {
  */
 export default function DynamicIsland() {
   const tasks = useAppStore((state) => state.tasks);
+  const notifications = useAppStore((state) => state.notifications);
+  const dismissNotification = useAppStore((state) => state.dismissNotification);
   const toggleTask = useAppStore((state) => state.toggleTask);
   const addTask = useAppStore((state) => state.addTask);
   const setActiveView = useAppStore((state) => state.setActiveView);
@@ -89,6 +93,8 @@ export default function DynamicIsland() {
   const [habitBusy, setHabitBusy] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [adding, setAdding] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
+  const [centerOpen, setCenterOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const islandRef = useRef<HTMLElement | null>(null);
@@ -241,7 +247,9 @@ export default function DynamicIsland() {
         window.clearTimeout(leaveTimer.current);
         leaveTimer.current = null;
       }
-      if (state === 'idle' || state === 'hover') go(lastOpenRef.current);
+      if (state === 'idle' || state === 'hover') {
+        go(notifications.length > 0 ? 'panel' : lastOpenRef.current);
+      }
       return;
     }
 
@@ -277,35 +285,40 @@ export default function DynamicIsland() {
     [todayTasks, now],
   );
   const uncheckedHabits = habits.filter((habit) => !isHabitChecked(habit, today));
+  const notification = notifications[0] ?? null;
 
   const focusRemaining = focus && now ? Math.max(0, focus.endsAt - now.getTime()) : 0;
   const focusClock = `${String(Math.floor(focusRemaining / 60_000)).padStart(2, '0')}:${String(
     Math.floor((focusRemaining % 60_000) / 1000),
   ).padStart(2, '0')}`;
 
-  const headline = focus
-    ? `专注中 · ${focus.title}`
-    : dueTask
-      ? `⏰ ${dueTask.title} 到点了`
-      : nextTask
-        ? `${nextTask.time} ${nextTask.title}`
-        : pending > 0
-          ? `还有 ${pending} 项待完成`
-          : todayTasks.length > 0
-            ? '今天全部完成'
-            : '今天还没有安排';
+  const headline = notification
+    ? notification.title
+    : focus
+      ? `专注中 · ${focus.title}`
+      : dueTask
+        ? `⏰ ${dueTask.title} 到点了`
+        : nextTask
+          ? `${nextTask.time} ${nextTask.title}`
+          : pending > 0
+            ? `还有 ${pending} 项待完成`
+            : todayTasks.length > 0
+              ? '今天全部完成'
+              : '今天还没有安排';
 
-  const secondary = focus
-    ? focusClock
-    : dueTask
-      ? '该开始了'
-      : nextTask
-        ? formatCountdown(timeToMinutes(nextTask.time) - nowMinutes)
-        : pending > 0
-          ? `${progress.done}/${progress.total} 已完成`
-          : todayTasks.length > 0
-            ? '🎉'
-            : '点击添加';
+  const secondary = notification
+    ? 'Verbot 提醒'
+    : focus
+      ? focusClock
+      : dueTask
+        ? '该开始了'
+        : nextTask
+          ? formatCountdown(timeToMinutes(nextTask.time) - nowMinutes)
+          : pending > 0
+            ? `${progress.done}/${progress.total} 已完成`
+            : todayTasks.length > 0
+              ? '🎉'
+              : '点击添加';
 
   const handleToggleHabit = async (habit: HabitData) => {
     const checked = isHabitChecked(habit, today);
@@ -356,6 +369,19 @@ export default function DynamicIsland() {
     }
   };
 
+  const handleDismissNotification = async () => {
+    if (!notification || dismissing) return;
+    setDismissing(true);
+    setError(null);
+    try {
+      await dismissNotification(notification.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '关闭提醒失败');
+    } finally {
+      setDismissing(false);
+    }
+  };
+
   const weekKeys = useMemo(() => recentKeys(today, 7), [today]);
   const weekBars = useMemo(() => weekCompletion(tasks, weekKeys), [tasks, weekKeys]);
   const weekDone = weekBars.reduce((sum, bar) => sum + bar.done, 0);
@@ -381,7 +407,9 @@ export default function DynamicIsland() {
           onKeyDown={(event) => {
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
-              if (state === 'idle' || state === 'hover') go(lastOpenRef.current);
+              if (state === 'idle' || state === 'hover') {
+                go(notifications.length > 0 ? 'panel' : lastOpenRef.current);
+              }
             }
           }}
           style={{
@@ -403,7 +431,11 @@ export default function DynamicIsland() {
             <div className="flex h-full items-center gap-2 px-4 animate-in fade-in duration-150">
               <span
                 className={`h-2 w-2 shrink-0 rounded-full ${
-                  dueTask ? 'bg-amber-400 animate-pulse' : focus ? 'bg-blue-400 animate-pulse' : 'bg-emerald-400'
+                  notification || dueTask
+                    ? 'bg-amber-400 animate-pulse'
+                    : focus
+                      ? 'bg-blue-400 animate-pulse'
+                      : 'bg-emerald-400'
                 }`}
               />
               <span className="truncate text-[13px] font-semibold" title={`${headline} · ${secondary}`}>
@@ -417,10 +449,11 @@ export default function DynamicIsland() {
             <div className="flex h-full items-center gap-3 px-4 animate-in fade-in slide-in-from-top-1 duration-150">
               <div className="flex min-w-0 flex-col">
                 <span className="truncate text-[13px] font-semibold">{headline}</span>
-                <span className="text-[10px] text-white/55">
-                  {todayTasks.length > 0
-                    ? `今日 ${progress.done}/${progress.total} · ${progress.percent}%`
-                    : '今天还没有任务'}
+                <span className="max-w-[300px] truncate text-[10px] text-white/55">
+                  {notification?.body ||
+                    (todayTasks.length > 0
+                      ? `今日 ${progress.done}/${progress.total} · ${progress.percent}%`
+                      : '今天还没有任务')}
                 </span>
               </div>
               <div className="ml-auto flex items-center gap-2">
@@ -439,17 +472,19 @@ export default function DynamicIsland() {
             <div className="flex h-full gap-4 px-5 py-3 animate-in fade-in slide-in-from-top-1 duration-150">
               <div className="flex min-w-0 flex-1 flex-col justify-center">
                 <span className="text-[10px] font-bold tracking-wide text-white/45">
-                  {nextTask ? '接下来' : focus ? '专注中' : '今日状态'}
+                  {notification ? 'Verbot 提醒' : nextTask ? '接下来' : focus ? '专注中' : '今日状态'}
                 </span>
                 <span className="mt-1 truncate text-[15px] font-bold">
-                  {focus ? focus.title : nextTask ? nextTask.title : headline}
+                  {notification ? notification.title : focus ? focus.title : nextTask ? nextTask.title : headline}
                 </span>
                 <span className="mt-0.5 truncate text-[11px] text-white/55">
-                  {focus
-                    ? `剩余 ${focusClock}`
-                    : nextTask
-                      ? `${nextTask.time} · ${formatCountdown(timeToMinutes(nextTask.time) - nowMinutes)}`
-                      : `${progress.done}/${progress.total} 已完成`}
+                  {notification
+                    ? notification.body
+                    : focus
+                      ? `剩余 ${focusClock}`
+                      : nextTask
+                        ? `${nextTask.time} · ${formatCountdown(timeToMinutes(nextTask.time) - nowMinutes)}`
+                        : `${progress.done}/${progress.total} 已完成`}
                 </span>
               </div>
 
@@ -537,6 +572,23 @@ export default function DynamicIsland() {
                   </span>
                 </div>
                 <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    data-testid="island-notifications"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setCenterOpen(true);
+                    }}
+                    aria-label={`通知中心${notifications.length > 0 ? `，${notifications.length} 条未读` : ''}`}
+                    className="relative rounded-lg p-1.5 text-white/45 transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    <BellRing size={14} />
+                    {notifications.length > 0 && (
+                      <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-none text-white">
+                        {notifications.length > 9 ? '9+' : notifications.length}
+                      </span>
+                    )}
+                  </button>
                   <div className="h-1.5 w-32 overflow-hidden rounded-full bg-white/15">
                     <div
                       className="h-full rounded-full bg-emerald-400"
@@ -558,6 +610,29 @@ export default function DynamicIsland() {
                   </button>
                 </div>
               </div>
+
+              {notification && (
+                <div className="mx-5 mb-2 flex items-start gap-2 rounded-xl border border-amber-300/20 bg-amber-300/10 px-3 py-2">
+                  <BellRing size={14} className="mt-0.5 shrink-0 text-amber-300" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[11px] font-bold text-amber-100">{notification.title}</p>
+                    <p className="mt-0.5 line-clamp-2 text-[10px] leading-relaxed text-white/65">
+                      {notification.body}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void handleDismissNotification();
+                    }}
+                    disabled={dismissing}
+                    className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-white/80 hover:bg-white/20 disabled:opacity-50"
+                  >
+                    知道了
+                  </button>
+                </div>
+              )}
 
               <div className="grid min-h-0 flex-1 grid-cols-[1.15fr_0.85fr] gap-4 px-5 pb-2">
                 <div className="flex min-h-0 flex-col">
@@ -762,6 +837,8 @@ export default function DynamicIsland() {
             </div>
           )}
         </section>
+
+        {centerOpen && <NotificationCenter onClose={() => setCenterOpen(false)} />}
       </div>
     </div>
   );

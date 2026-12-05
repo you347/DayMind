@@ -11,7 +11,7 @@ export async function PATCH(request: Request): Promise<NextResponse> {
   const blocked = guardWrite(request);
   if (blocked) return blocked;
 
-  const auth = await requireUser();
+  const auth = await requireUser({ write: true });
   if (!auth.user) return auth.response;
 
   const body = await readJsonBody(request);
@@ -53,6 +53,8 @@ export async function PATCH(request: Request): Promise<NextResponse> {
       mood: preference.mood,
       reminderSound: preference.reminderSound,
       city: preference.city,
+      latitude: preference.latitude,
+      longitude: preference.longitude,
     });
   } catch (error) {
     logApi('api/preferences', 'error', 'update_failed', {

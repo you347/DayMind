@@ -44,7 +44,7 @@
 - **单体 Next.js 应用**：App Router，API Route 全部 `runtime = 'nodejs'`，不是纯静态站点。
 - **数据库**：Prisma 6.19.3 + SQLite（`prisma/schema.prisma`，`DATABASE_URL` 指向本地文件）。单文件、单写者、无水平扩展能力。
 - **前端状态**：Zustand 5 单一 store，**未使用 persist 中间件**；页面挂载时调用 `bootstrap()` 拉取 `GET /api/state` 全量快照。
-- **AI 调用**：服务端代调 OpenAI 兼容接口，默认本地 Ollama（`127.0.0.1:11434`），支持 SSE 流式；本地模型上游超时 120s、云端 30s、前端 130s。
+- **AI 调用**：服务端代调 OpenAI 兼容接口，默认本机 llama.cpp（`127.0.0.1:8080`，可切 Ollama `11434` 或云端），支持 SSE 流式；本地/局域网模型上游超时 120s、云端 30s、前端 130s。
 - **PWA**：`app/manifest.ts` + `public/sw.js`；Service Worker **只缓存 `/_next/static` 与图标**，页面和 API 一律走网络。
 - **鉴权**：无。所有接口默认可被同源/内网任何访问者读写；`/api/chat` 只有内存级 IP 限流（20 次/分钟）。
 - **部署现状**：面向单机、单用户；CI 使用 SQLite 执行迁移、lint、测试、构建。
@@ -315,7 +315,7 @@ User 1 ──< Device 1 ──< Session
 | 约束 | 影响 |
 | --- | --- |
 | SQLite 单文件 | 需要持久磁盘、单写者；无法直接跑在无状态 Serverless 上 |
-| 本地 Ollama | 云端部署默认访问不到 `127.0.0.1:11434`，除非隧道/同机部署 |
+| 本地模型服务 | 云端部署默认访问不到 `127.0.0.1`，llama.cpp / Ollama 需同机部署或隧道 |
 | AI 长耗时 | 本地模型单次计划 25–40s，超时上限 120s；Serverless 函数时限可能不够 |
 | SSE 流式 | 需要长连接与代理不缓冲；部分平台/网关会截断 |
 | 内存限流 | 多实例/冷启动失效，必须改为共享存储 |

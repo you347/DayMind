@@ -18,12 +18,12 @@ export default function AppError({
   }, [error]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-gradient-to-br from-[#F4F7FB] to-[#EAF0F8] text-slate-800">
+    <div className="min-h-screen flex items-center justify-center p-6 bg-[var(--app-bg)] text-slate-800">
       <div className="w-full max-w-md bg-white/70 backdrop-blur-2xl border border-white rounded-[32px] p-8 text-center shadow-lg">
         <div className="mx-auto w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center">
           <AlertTriangle size={22} />
         </div>
-        <h1 className="mt-5 text-xl font-extrabold text-[#1E3A8A]">页面出了点小状况</h1>
+        <h1 className="mt-5 text-xl font-extrabold text-[var(--ink-strong)]">页面出了点小状况</h1>
         <p className="mt-2 text-sm text-slate-500 leading-relaxed">
           你的数据都保存在本机数据库里，没有丢失。可以重试一次，或者刷新页面。
         </p>

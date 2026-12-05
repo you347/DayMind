@@ -14,8 +14,12 @@ export async function DELETE(
   const blocked = guardWrite(request);
   if (blocked) return blocked;
 
-  const auth = await requireUser();
+  const auth = await requireUser({ admin: true });
   if (!auth.user) return auth.response;
+  // Key 不能吊销其它 Key：防止泄露的 key 把用户踢下线、独占账号
+  if (auth.viaApiKey) {
+    return fail(403, 'KEY_SCOPE_FORBIDDEN', 'API Key 不能吊销凭证，请用浏览器登录后在设置页操作');
+  }
 
   const { id } = await params;
 
