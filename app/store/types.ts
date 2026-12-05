@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   FocusSession,
   Mood,
+  NotificationData,
   Preferences,
   TaskData,
   TaskDraft,
@@ -17,16 +18,19 @@ export interface TaskEditorState {
   defaultDate: string | null;
 }
 
-/** 纯 UI 状态：视图、选中任务、发送中、加载态 */
+/** 纯 UI 状态：视图、选中任务、发送中、加载态、命令面板 */
 export interface UiSlice {
   ready: boolean;
   loadError: string | null;
   activeView: ViewType;
   selectedTaskId: string | null;
   sending: boolean;
+  /** 全局命令面板是否打开（Ctrl/Cmd+K） */
+  commandOpen: boolean;
   setActiveView: (view: ViewType) => void;
   selectTask: (id: string | null) => void;
   setSending: (sending: boolean) => void;
+  setCommandOpen: (open: boolean) => void;
 }
 
 /** 登录态与整份快照的加载/登出 */
@@ -48,6 +52,12 @@ export interface TaskSlice {
   toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   deleteSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   applyPlan: (tasks: TaskData[]) => void;
+}
+
+/** 灵动岛通知 */
+export interface NotificationSlice {
+  notifications: NotificationData[];
+  dismissNotification: (id: string) => Promise<void>;
 }
 
 /** AI 对话历史 */
@@ -85,6 +95,7 @@ export interface EditorSlice {
 export type AppState = UiSlice &
   AuthSlice &
   TaskSlice &
+  NotificationSlice &
   ChatSlice &
   PreferenceSlice &
   FocusSlice &

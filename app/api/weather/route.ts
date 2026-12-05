@@ -2,13 +2,31 @@ import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { logApi, ok } from '@/lib/http';
-import { getWeatherSummary, resolveCity } from '@/lib/weather';
+import {
+  getWeatherSummary,
+  getWeatherSummaryByCoords,
+  resolveCity,
+  type WeatherCoords,
+} from '@/lib/weather';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+/** lat/lon 必须成对出现且在合法范围内，否则回到城市查询 */
+function parseCoords(url: URL): WeatherCoords | null {
+  const latText = url.searchParams.get('lat');
+  const lonText = url.searchParams.get('lon');
+  if (!latText?.trim() || !lonText?.trim()) return null;
+
+  const latitude = Number(latText);
+  const longitude = Number(lonText);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  return { latitude, longitude };
+}
+
 /**
- * 读取天气。优先使用查询参数 city，否则读取当前用户偏好里的城市。
+ * 读取天气。坐标参数优先；否则使用查询参数 city，再退回当前用户偏好里的城市。
  * 天气失败不是错误：返回 available:false，前端静默隐藏。
  */
 export async function GET(request: Request): Promise<NextResponse> {
@@ -17,8 +35,13 @@ export async function GET(request: Request): Promise<NextResponse> {
 
   const url = new URL(request.url);
   const queryCity = (url.searchParams.get('city') ?? '').trim().slice(0, 40);
+  const coords = parseCoords(url);
 
   try {
+    if (coords) {
+      return ok(await getWeatherSummaryByCoords(coords));
+    }
+
     let city = queryCity;
     if (!city) {
       const preference = await prisma.preference.findUnique({

@@ -5,6 +5,7 @@ import type { AppState } from './types';
 import { createUiSlice } from './slices/uiSlice';
 import { createAuthSlice } from './slices/authSlice';
 import { createTaskSlice } from './slices/taskSlice';
+import { createNotificationSlice } from './slices/notificationSlice';
 import { createChatSlice } from './slices/chatSlice';
 import { createPreferenceSlice } from './slices/preferenceSlice';
 import { createFocusSlice } from './slices/focusSlice';
@@ -17,6 +18,7 @@ export const useAppStore = create<AppState>()((set, get, store) => ({
   ...createUiSlice(set, get, store),
   ...createAuthSlice(set, get, store),
   ...createTaskSlice(set, get, store),
+  ...createNotificationSlice(set, get, store),
   ...createChatSlice(set, get, store),
   ...createPreferenceSlice(set, get, store),
   ...createFocusSlice(set, get, store),

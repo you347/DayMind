@@ -158,3 +158,24 @@ Wave 4（交付）  A8（依赖 A6）──► A9（依赖全部）
 
 - qwen2.5:7b 在长上下文下 ops 输出仍有波动（偶发漏 date 字段、把偏好请求当成闲聊）。服务端已用确定性注记兜底（「（未执行）」提示 + 真实执行结果复述），不会出现「说做了但没做」的静默失败。
 - 生产建议接云端大模型（`AI_API_URL` 改指向即可），单轮 ops 协议无需改动。
+
+---
+
+## 8. v2 能力补齐（2026-11-25）
+
+> 触发：一轮代码审查发现「权限不足」的真实根因是工具面缺失 + plan 的破坏性覆盖，而非模型能力。
+
+| 问题 | 修复 | 落点 |
+| --- | --- | --- |
+| 「加一条任务」只能走 plan，而 plan 会 `deleteMany` 当天所有非重复任务 | 新增 `create_task`；`persistPlan` 改为只替换 `source='ai'` 的条目，手写任务与同名条目保留并在回复中说明 | `lib/schemas.ts`、`app/api/chat/route.ts` |
+| 不能拆子任务 | 新增 `add_subtask`（target + title，position 自动追加） | 同上 |
+| 习惯只能创建与打卡，不能改/删 | 新增 `update_habit`（改名/图标/配色）、`delete_habit`（连带打卡记录） | 同上 |
+| `update_task` 只能改时间/标题/日期 | 扩展 `desc` / `priority` / `estimatedMinutes` / `location` / `reminderAt` | 同上 |
+| 上下文只有今天/明天/后天 | 扩为「过去 2 天 + 未来 6 天 + planDate」，上限 80 条，超出保留较新条目 | `loadUserContext` |
+| API Key 全权限、可用 Key 签发 Key | 增加 `read/write/admin` scope；Key 不能创建/查看/吊销 Key，不能改密码或验证邮箱；`/api/export` 要求 admin | `lib/auth/*`、`app/api/keys/*` |
+| 本地模型只认 127.0.0.1，局域网服务被当公网（强制 Key + 30s 超时） | `isLocalUrl` 支持 RFC1918 私网、IPv6 ULA/链路本地，并修正 `[::1]` 方括号匹配 | `lib/env.ts` |
+| 文档默认 Ollama 11434，本机是 llama.cpp 8080 | `.env.example` / README 改为 llama.cpp 优先，标注 `-c 8192 --jinja`；新增 `.env.local` | `.env.example`、`README.md` |
+
+**质量门**：tsc 0 / lint 0 / 154 单测 / check:errors 57。
+
+**仍然不做**：ReAct 多轮工具循环（等云端模型）；Key 的读/写接口级白名单（当前只到 scope 粒度）。

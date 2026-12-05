@@ -25,7 +25,7 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
   const blocked = guardWrite(request);
   if (blocked) return blocked;
 
-  const auth = await requireUser();
+  const auth = await requireUser({ write: true });
   if (!auth.user) return auth.response;
 
   const { id } = await context.params;
@@ -66,7 +66,7 @@ export async function DELETE(request: Request, context: RouteContext): Promise<N
   const blocked = guardWrite(request);
   if (blocked) return blocked;
 
-  const auth = await requireUser();
+  const auth = await requireUser({ write: true });
   if (!auth.user) return auth.response;
 
   const { id } = await context.params;

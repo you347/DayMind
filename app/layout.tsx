@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import "./globals.css";
 import PWASetup from "./components/PWASetup";
+import { ThemeProvider } from "./components/ThemeProvider";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -19,8 +20,17 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#3B82F6",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#eef2fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a1020" },
+  ],
 };
+
+/**
+ * 首屏同步脚本：在 React 水合前按 localStorage 与系统偏好给 <html> 加 .dark，
+ * 避免深色用户看到一帧浅色闪烁。非法存储值按「跟随系统」处理。
+ */
+const themeInitScript = `(function(){try{var s=localStorage.getItem('daymind-theme');var m=(s==='light'||s==='dark'||s==='system')?s:'system';var d=m==='dark'||(m==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -29,8 +39,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-CN" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body className={`${geistSans.variable} antialiased`}>
-        {children}
+        <ThemeProvider>{children}</ThemeProvider>
         <PWASetup />
       </body>
     </html>

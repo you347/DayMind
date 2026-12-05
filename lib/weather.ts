@@ -27,6 +27,12 @@ interface Place {
   longitude: number;
 }
 
+/** 浏览器定位得到的坐标；坐标查询结果的城市固定为「当前位置」 */
+export interface WeatherCoords {
+  latitude: number;
+  longitude: number;
+}
+
 const WMO_TABLE: Record<number, WmoInfo> = {
   0: { condition: '晴', kind: 'clear' },
   1: { condition: '大部晴朗', kind: 'clear' },
@@ -384,17 +390,18 @@ export async function fetchWeather(
   };
 }
 
-/** 带缓存的天气读取，供 API 与 AI 规划共用 */
-export async function getWeatherSummary(cityInput?: string | null): Promise<WeatherSummary> {
-  const key = resolveCity(cityInput);
+function cachedSummary(
+  key: string,
+  load: () => Promise<WeatherSummary>,
+): Promise<WeatherSummary> {
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
-    return cached.summary;
+    return Promise.resolve(cached.summary);
   }
 
   let pending = inFlight.get(key);
   if (!pending) {
-    pending = fetchWeather(key).then((summary) => {
+    pending = load().then((summary) => {
       cache.set(key, {
         summary,
         expiresAt: Date.now() + (summary.available ? CACHE_TTL_MS : FAILURE_TTL_MS),
@@ -404,11 +411,42 @@ export async function getWeatherSummary(cityInput?: string | null): Promise<Weat
     inFlight.set(key, pending);
   }
 
-  try {
-    return await pending;
-  } finally {
+  return pending.finally(() => {
     if (inFlight.get(key) === pending) inFlight.delete(key);
-  }
+  });
+}
+
+/** 带缓存的天气读取，供 API 与 AI 规划共用 */
+export async function getWeatherSummary(cityInput?: string | null): Promise<WeatherSummary> {
+  const key = resolveCity(cityInput);
+  return cachedSummary(key, () => fetchWeather(key));
+}
+
+/** 按坐标拉取天气：Open-Meteo 优先，失败回退 wttr.in，全部失败仍不抛异常 */
+export async function fetchWeatherByCoords(
+  coords: WeatherCoords,
+  fetchImpl: typeof fetch = fetch,
+): Promise<WeatherSummary> {
+  const city = '当前位置';
+  const place: Place = {
+    name: city,
+    latitude: coords.latitude,
+    longitude: coords.longitude,
+  };
+
+  const primary = await fetchOpenMeteo(city, place, fetchImpl);
+  if (primary.available) return primary;
+
+  const fallback = await fetchWttr(city, place, fetchImpl);
+  if (fallback.available) return fallback;
+
+  return { available: false, city, reason: primary.reason };
+}
+
+/** 带缓存的坐标天气读取；缓存 key 按两位小数归类，避免 GPS 抖动击穿缓存 */
+export async function getWeatherSummaryByCoords(coords: WeatherCoords): Promise<WeatherSummary> {
+  const key = `coords:${coords.latitude.toFixed(2)},${coords.longitude.toFixed(2)}`;
+  return cachedSummary(key, () => fetchWeatherByCoords(coords));
 }
 
 /** 选中目标日期的天气，找不到时退回当天 */

@@ -2,6 +2,7 @@
 import React from 'react';
 import {
   Activity,
+  AlertTriangle,
   Briefcase,
   CheckCircle2,
   Coffee,
@@ -20,7 +21,7 @@ const ICONS: Record<string, React.ReactNode> = {
 };
 
 const COLOR_MAP: Record<TaskData['color'], string> = {
-  blue: 'bg-[#EFF6FF] text-[#3B82F6]',
+  blue: 'bg-[var(--accent-soft)] text-[var(--accent)]',
   purple: 'bg-[#F5F3FF] text-[#8B5CF6]',
   slate: 'bg-slate-100 text-slate-500',
 };
@@ -40,6 +41,8 @@ interface ScheduleCardProps {
   /** 直接打开编辑弹窗；不依赖右侧详情面板，任何宽度都能改/删 */
   onEdit?: () => void;
   onToggle: () => void;
+  /** 与同日其它任务时间重叠；不传时与旧行为完全一致 */
+  conflict?: boolean;
 }
 
 export default function ScheduleCard({
@@ -49,6 +52,7 @@ export default function ScheduleCard({
   onClick,
   onEdit,
   onToggle,
+  conflict = false,
 }: ScheduleCardProps) {
   return (
     <div
@@ -59,7 +63,7 @@ export default function ScheduleCard({
       className={`group flex items-center gap-2 rounded-[24px] border p-3.5 animate-in fade-in slide-in-from-bottom-1 duration-200 transition-[background-color,border-color,box-shadow,transform] hover:-translate-y-0.5 hover:shadow-md ${
         active
           ? 'bg-white border-blue-200 shadow-md ring-2 ring-blue-50'
-          : 'bg-white/60 border-slate-100 hover:bg-white'
+          : `bg-white/60 hover:bg-white ${conflict ? 'border-rose-200' : 'border-slate-100'}`
       }`}
     >
       <button
@@ -83,7 +87,9 @@ export default function ScheduleCard({
       <button
         type="button"
         onClick={onClick}
-        aria-label={`查看任务详情：${task.title}（${task.time}）`}
+        aria-label={`查看任务详情：${task.title}（${task.time}）${
+          conflict ? '，与其它任务时间重叠' : ''
+        }`}
         className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-[16px] text-left transition-transform active:scale-[0.99]"
       >
         <span className={`flex min-w-0 flex-col gap-0.5 ${task.completed ? 'opacity-40' : ''}`}>
@@ -95,6 +101,12 @@ export default function ScheduleCard({
             >
               {task.title}
             </span>
+            {conflict && (
+              <span className="shrink-0 flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-500">
+                <AlertTriangle size={10} aria-hidden="true" />
+                时间冲突
+              </span>
+            )}
             {task.priority && task.priority !== 'medium' && (
               <span
                 className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ${PRIORITY_MAP[task.priority]}`}

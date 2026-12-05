@@ -38,7 +38,10 @@ yarn-error.log*
 # local sqlite database
 /prisma/dev.db
 /prisma/dev.db-journal
-# 迁移前的临时备份与测试库，不要入库
+# 本地任何 sqlite 库与备份（含账号密码哈希，一律不入库）
+/prisma/*.db
+/prisma/*.db-journal
+/prisma/*.db.bak-*
 /prisma/*.db.backup-*
 /prisma/e2e-*.db
 /prisma/e2e-*.db-journal

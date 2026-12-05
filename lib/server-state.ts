@@ -1,5 +1,6 @@
 import { prisma, TASK_WITH_SUBTASKS_INCLUDE } from './db';
-import { todayKey } from './date';
+import { dateKeyFromOffset, todayKey } from './date';
+import { listActiveNotifications } from './notifications';
 import { ensureSeededOnce } from './seed';
 import type { AuthUser } from './auth/session';
 import { AppSnapshot } from '@/app/types';
@@ -84,13 +85,28 @@ function ensureSeedTasks(userId: string): Promise<void> {
   return pending;
 }
 
-/** 一次性加载当前用户所需的全部状态 */
-export async function loadServerState(user: AuthUser): Promise<AppSnapshot> {
+/** 一次性加载当前用户所需的状态；默认按时间窗口裁剪任务，all=true 保持旧全量行为 */
+export async function loadServerState(
+  user: AuthUser,
+  options?: { taskDays?: number; all?: boolean },
+): Promise<AppSnapshot> {
   await ensureSeedTasks(user.id);
 
-  const [tasks, recentMessages, preference] = await Promise.all([
+  const all = options?.all === true;
+  const taskDays = options?.taskDays ?? 180;
+  const from = dateKeyFromOffset(-taskDays);
+  const to = dateKeyFromOffset(60);
+  const taskWhere = all
+    ? { userId: user.id }
+    : {
+        userId: user.id,
+        // 窗口内任务 + 全部未完成任务（未完成的不受日期限制）
+        OR: [{ date: { gte: from, lte: to } }, { completed: false }],
+      };
+
+  const [tasks, recentMessages, preference, notifications] = await Promise.all([
     prisma.task.findMany({
-      where: { userId: user.id },
+      where: taskWhere,
       include: TASK_WITH_SUBTASKS_INCLUDE,
       orderBy: [{ date: 'asc' }, { time: 'asc' }],
     }),
@@ -101,12 +117,21 @@ export async function loadServerState(user: AuthUser): Promise<AppSnapshot> {
       take: 100,
     }),
     ensurePreference(user.id),
+    listActiveNotifications(user.id),
   ]);
 
-  return toServerState(tasks, recentMessages.reverse(), preference, {
-    id: user.id,
-    username: user.username,
-    email: user.email,
-    emailVerified: user.emailVerified,
-  });
+  const snapshot = toServerState(
+    tasks,
+    recentMessages.reverse(),
+    preference,
+    {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      emailVerified: user.emailVerified,
+    },
+    notifications,
+  );
+
+  return { ...snapshot, taskWindow: all ? null : { from, to } };
 }

@@ -6,12 +6,13 @@ import { loadServerState } from '@/lib/server-state';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: Request): Promise<NextResponse> {
   const auth = await requireUser();
   if (!auth.user) return auth.response;
 
   try {
-    const state = await loadServerState(auth.user);
+    const windowParam = new URL(request.url).searchParams.get('window');
+    const state = await loadServerState(auth.user, { all: windowParam === 'all' });
     return ok(state);
   } catch (error) {
     logApi('api/state', 'error', 'load_failed', {

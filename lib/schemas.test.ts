@@ -2,10 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
   aiOpSchema,
   aiOutputSchema,
+  aiProviderCreateSchema,
+  aiProviderUpdateSchema,
   aiTaskSchema,
   chatRequestSchema,
+  goalCreateSchema,
+  goalUpdateSchema,
   habitToggleSchema,
+  habitUpdateSchema,
+  icsImportSchema,
+  inboxCaptureSchema,
+  journalUpsertSchema,
+  notificationCreateSchema,
+  notificationUpdateSchema,
   preferenceUpdateSchema,
+  rescheduleRequestSchema,
   taskDraftSchema,
   taskUpdateSchema,
 } from './schemas';
@@ -57,6 +68,32 @@ describe('taskUpdateSchema', () => {
     expect(parsed.repeatRule).toBeUndefined();
     expect(parsed.desc).toBeUndefined();
     expect(parsed.priority).toBeUndefined();
+  });
+});
+
+describe('notificationCreateSchema', () => {
+  it('接受通知并补齐默认级别与正文', () => {
+    const result = notificationCreateSchema.parse({
+      title: '  任务回顾  ',
+      dedupeKey: 'verbot:task-1:run-1',
+      expiresAt: '2026-11-28T10:00:00Z',
+    });
+    expect(result.title).toBe('任务回顾');
+    expect(result.body).toBe('');
+    expect(result.level).toBe('info');
+  });
+
+  it('拒绝空标题、非法级别与非法过期时间', () => {
+    expect(notificationCreateSchema.safeParse({ title: ' ' }).success).toBe(false);
+    expect(notificationCreateSchema.safeParse({ title: '提醒', level: 'urgent' }).success).toBe(false);
+    expect(notificationCreateSchema.safeParse({ title: '提醒', expiresAt: 'tomorrow' }).success).toBe(false);
+  });
+});
+
+describe('notificationUpdateSchema', () => {
+  it('只接受标记已读', () => {
+    expect(notificationUpdateSchema.safeParse({ read: true }).success).toBe(true);
+    expect(notificationUpdateSchema.safeParse({ read: false }).success).toBe(false);
   });
 });
 
@@ -212,6 +249,54 @@ describe('aiOpSchema 操作指令', () => {
     expect(parsed.success && parsed.data.type === 'update_task' && parsed.data.time).toBe('09:30');
   });
 
+  it('update_task 支持备注/优先级/时长/地点/提醒', () => {
+    const parsed = parseOp({
+      type: 'update_task',
+      target: '2',
+      desc: '带上笔记本',
+      priority: 'high',
+      estimatedMinutes: 45,
+      location: '三楼会议室',
+      reminderAt: '2026-11-20T14:30',
+    });
+    expect(parsed.success).toBe(true);
+    if (!parsed.success || parsed.data.type !== 'update_task') throw new Error('应通过校验');
+    expect(parsed.data.priority).toBe('high');
+    expect(parsed.data.estimatedMinutes).toBe(45);
+    expect(parsed.data.reminderAt).toBe('2026-11-20T14:30');
+    // 解析不了的提醒时间被丢弃，而不是让整条指令失败
+    const badReminder = parseOp({ type: 'update_task', target: '2', reminderAt: '明早' });
+    expect(badReminder.success).toBe(true);
+    expect(badReminder.success && badReminder.data.type === 'update_task' && badReminder.data.reminderAt).toBe(
+      undefined,
+    );
+  });
+
+  it('create_task 只需标题与时间，日期可缺省', () => {
+    const parsed = parseOp({ type: 'create_task', title: '临时会议', time: '15:00' });
+    expect(parsed.success).toBe(true);
+    expect(parseOp({ type: 'create_task', title: '临时会议', time: '15:00', date: '2026-11-26' }).success).toBe(
+      true,
+    );
+    expect(parseOp({ type: 'create_task', title: '临时会议' }).success).toBe(false);
+    expect(parseOp({ type: 'create_task', title: '临时会议', time: '25:00' }).success).toBe(false);
+  });
+
+  it('add_subtask 必须带目标与标题', () => {
+    expect(parseOp({ type: 'add_subtask', target: '#4', title: '写提纲' }).success).toBe(true);
+    expect(parseOp({ type: 'add_subtask', target: '#4' }).success).toBe(false);
+  });
+
+  it('习惯可改名/换图标/删除，图标与配色限定枚举', () => {
+    expect(parseOp({ type: 'update_habit', habit: '阅读', name: '读书' }).success).toBe(true);
+    expect(
+      parseOp({ type: 'update_habit', habit: '阅读', icon: 'BookOpen', color: 'purple' }).success,
+    ).toBe(true);
+    expect(parseOp({ type: 'update_habit', habit: '阅读', icon: 'Rocket' }).success).toBe(false);
+    expect(parseOp({ type: 'delete_habit', habit: '阅读' }).success).toBe(true);
+    expect(parseOp({ type: 'delete_habit', habit: '' }).success).toBe(false);
+  });
+
   it('打卡指令按习惯名匹配，日期可选', () => {
     expect(parseOp({ type: 'toggle_habit_check', habit: '喝水' }).success).toBe(true);
     expect(
@@ -253,5 +338,144 @@ describe('aiOpSchema 操作指令', () => {
     expect(aiOutputSchema.safeParse({ reply: 'x', ops: ops.slice(0, 10) }).success).toBe(true);
     expect(aiOutputSchema.safeParse({ reply: 'x', ops: null }).success).toBe(true);
     expect(aiOutputSchema.safeParse({ reply: 'x' }).success).toBe(true);
+  });
+});
+
+describe('V3 契约 schema', () => {
+  it('aiProviderCreateSchema：cloud 与 local 都接受，非 http 地址拒绝', () => {
+    expect(
+      aiProviderCreateSchema.safeParse({
+        name: 'DeepSeek',
+        kind: 'cloud',
+        baseUrl: 'https://api.deepseek.com/v1',
+        model: 'deepseek-chat',
+      }).success,
+    ).toBe(true);
+    expect(
+      aiProviderCreateSchema.safeParse({
+        name: '本机 llama.cpp',
+        kind: 'local',
+        baseUrl: 'http://127.0.0.1:8080/v1',
+        model: 'daymind',
+      }).success,
+    ).toBe(true);
+    expect(
+      aiProviderCreateSchema.safeParse({
+        name: 'x',
+        baseUrl: 'ftp://example.com',
+        model: 'm',
+      }).success,
+    ).toBe(false);
+    expect(
+      aiProviderCreateSchema.safeParse({
+        name: 'x',
+        baseUrl: 'https://example.com/v1',
+        model: '   ',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('aiProviderCreateSchema：不传 kind 默认 cloud', () => {
+    const parsed = aiProviderCreateSchema.parse({
+      name: 'x',
+      baseUrl: 'https://a.com/v1',
+      model: 'm',
+    });
+    expect(parsed.kind).toBe('cloud');
+  });
+
+  it('aiProviderUpdateSchema：允许空对象与部分字段', () => {
+    expect(aiProviderUpdateSchema.safeParse({}).success).toBe(true);
+    expect(aiProviderUpdateSchema.safeParse({ model: 'qwen-plus' }).success).toBe(true);
+    expect(aiProviderUpdateSchema.safeParse({ baseUrl: 'not-a-url' }).success).toBe(false);
+  });
+
+  it('journalUpsertSchema：内容上限 5000，日期必须真实', () => {
+    expect(
+      journalUpsertSchema.safeParse({ date: '2026-11-25', content: '今天还行' }).success,
+    ).toBe(true);
+    expect(
+      journalUpsertSchema.safeParse({ date: '2026-11-25', content: 'x'.repeat(5001) }).success,
+    ).toBe(false);
+    expect(journalUpsertSchema.safeParse({ date: '2026-02-31', content: '' }).success).toBe(false);
+    expect(journalUpsertSchema.parse({ date: '2026-11-25' }).content).toBe('');
+  });
+
+  it('goalCreateSchema / goalUpdateSchema：状态只允许三种', () => {
+    expect(goalCreateSchema.safeParse({ title: '期末复习' }).success).toBe(true);
+    expect(goalCreateSchema.safeParse({ title: '  ' }).success).toBe(false);
+    expect(goalUpdateSchema.safeParse({ status: 'done' }).success).toBe(true);
+    expect(goalUpdateSchema.safeParse({ status: 'deleted' }).success).toBe(false);
+  });
+
+  it('rescheduleRequestSchema：日期必填，时间格式受限', () => {
+    expect(rescheduleRequestSchema.safeParse({ date: '2026-11-25' }).success).toBe(true);
+    expect(rescheduleRequestSchema.safeParse({ date: '2026-11-25', dayEnd: '25:00' }).success).toBe(
+      false,
+    );
+    expect(rescheduleRequestSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('icsImportSchema：空内容与超 512KB 拒绝', () => {
+    expect(icsImportSchema.safeParse({ ics: 'BEGIN:VCALENDAR' }).success).toBe(true);
+    expect(icsImportSchema.safeParse({ ics: '' }).success).toBe(false);
+    expect(icsImportSchema.safeParse({ ics: 'x'.repeat(512 * 1024 + 1) }).success).toBe(false);
+  });
+
+  it('inboxCaptureSchema：只要一句话', () => {
+    expect(inboxCaptureSchema.safeParse({ title: '买牛奶' }).success).toBe(true);
+    expect(inboxCaptureSchema.safeParse({ title: '   ' }).success).toBe(false);
+    expect(inboxCaptureSchema.safeParse({ title: '买牛奶', time: '8:00' }).success).toBe(false);
+  });
+
+  it('taskDraftSchema 接受 fixed 与 goalId', () => {
+    const parsed = taskDraftSchema.parse({
+      title: '上课',
+      date: '2026-11-26',
+      time: '08:00',
+      fixed: true,
+      goalId: 'g1',
+    });
+    expect(parsed.fixed).toBe(true);
+    expect(parsed.goalId).toBe('g1');
+  });
+
+  it('taskUpdateSchema 允许把 goalId 置空', () => {
+    expect(taskUpdateSchema.safeParse({ goalId: null }).success).toBe(true);
+    expect(taskUpdateSchema.safeParse({ fixed: false }).success).toBe(true);
+  });
+
+  it('chatRequestSchema 接受 providerId 与 confirm', () => {
+    const parsed = chatRequestSchema.parse({
+      messages: [{ role: 'user', content: '排一下今天' }],
+      providerId: 'p1',
+      confirm: 'always',
+    });
+    expect(parsed.confirm).toBe('always');
+    expect(parsed.providerId).toBe('p1');
+    expect(
+      chatRequestSchema.safeParse({ messages: [{ role: 'user', content: 'x' }], confirm: 'maybe' })
+        .success,
+    ).toBe(false);
+  });
+
+  it('preferenceUpdateSchema 接受 confirmBeforeApply', () => {
+    expect(preferenceUpdateSchema.safeParse({ confirmBeforeApply: false }).success).toBe(true);
+  });
+
+  it('PATCH schema 不会带入 create 的默认值', () => {
+    // 只改 isDefault 时不能凭空长出 kind='cloud'，否则会拿 local 地址跑 https 校验
+    const provider = aiProviderUpdateSchema.parse({ isDefault: true });
+    expect(provider.kind).toBeUndefined();
+    expect(provider).toEqual({ isDefault: true });
+
+    // 只改状态时不能把配色重置成默认 blue
+    const goal = goalUpdateSchema.parse({ status: 'done' });
+    expect(goal.color).toBeUndefined();
+
+    // 只改名字时不能把图标和配色一起重置
+    const habit = habitUpdateSchema.parse({ name: '阅读' });
+    expect(habit.icon).toBeUndefined();
+    expect(habit.color).toBeUndefined();
   });
 });

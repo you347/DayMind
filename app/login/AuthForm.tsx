@@ -208,14 +208,14 @@ export default function AuthForm() {
           : !identifier.trim() || !password);
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center p-4 bg-gradient-to-br from-[#F4F7FB] to-[#EAF0F8] font-sans text-slate-800">
+    <div className="min-h-screen w-full flex items-center justify-center p-4 bg-[var(--app-bg)] font-sans text-slate-800">
       <div className="w-full max-w-md">
         <div className="flex items-center gap-3 mb-8 px-2">
           <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-500 to-indigo-500 text-white flex items-center justify-center shadow-md">
             <Sparkles size={20} />
           </div>
           <div>
-            <h1 className="text-xl font-extrabold text-[#1E3A8A]">DayMind</h1>
+            <h1 className="text-xl font-extrabold text-[var(--ink-strong)]">DayMind</h1>
             <p className="text-[11px] font-semibold text-slate-400 tracking-widest uppercase">
               Lucid Planner
             </p>
@@ -269,7 +269,7 @@ export default function AuthForm() {
             </div>
           )}
 
-          {isReset && <h2 className="text-base font-extrabold text-[#1E3A8A] mb-1">重置密码</h2>}
+          {isReset && <h2 className="text-base font-extrabold text-[var(--ink-strong)] mb-1">重置密码</h2>}
           {isReset && (
             <p className="text-[11px] text-slate-400 mb-4 leading-relaxed">
               填写注册邮箱，收验证码后设置新密码；重置成功后所有设备都需要重新登录。

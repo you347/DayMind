@@ -35,7 +35,7 @@ const ICON_MAP: Record<string, React.ReactNode> = Object.fromEntries(
 );
 
 const COLOR_STYLES: Record<HabitColor, { bubble: string; dot: string; outline: string }> = {
-  blue: { bubble: 'bg-[#EFF6FF] text-[#3B82F6]', dot: 'bg-[#3B82F6]', outline: 'border-[#BFDBFE] text-[#3B82F6]' },
+  blue: { bubble: 'bg-[var(--accent-soft)] text-[var(--accent)]', dot: 'bg-[var(--accent)]', outline: 'border-[var(--accent-soft)] text-[var(--accent)]' },
   purple: { bubble: 'bg-[#F5F3FF] text-[#8B5CF6]', dot: 'bg-[#8B5CF6]', outline: 'border-[#DDD6FE] text-[#8B5CF6]' },
   green: { bubble: 'bg-[#ECFDF5] text-[#10B981]', dot: 'bg-[#10B981]', outline: 'border-[#A7F3D0] text-[#10B981]' },
   rose: { bubble: 'bg-[#FFF1F2] text-[#F43F5E]', dot: 'bg-[#F43F5E]', outline: 'border-[#FECDD3] text-[#F43F5E]' },
@@ -150,7 +150,7 @@ export default function HabitsView() {
     <div className="flex-1 p-8 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
       <header className="flex justify-between items-end flex-wrap gap-4">
         <div>
-          <h2 className="text-2xl font-extrabold text-[#1E3A8A]">习惯打卡</h2>
+          <h2 className="text-2xl font-extrabold text-[var(--ink-strong)]">习惯打卡</h2>
           <p className="text-slate-500 text-sm mt-1">每天勾一下，让好习惯慢慢长出来 🌱</p>
         </div>
         {habits.length > 0 && (

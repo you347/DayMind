@@ -14,6 +14,7 @@ export const createAuthSlice: StateCreator<AppState, [], [], AuthSlice> = (set) 
         ready: true,
         loadError: null,
         tasks: snapshot.tasks,
+        notifications: snapshot.notifications ?? [],
         chatHistory: snapshot.chatHistory.length > 0 ? snapshot.chatHistory : [GREETING],
         preferences: snapshot.preferences,
         energy: snapshot.energy,

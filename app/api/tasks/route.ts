@@ -20,7 +20,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const blocked = guardWrite(request);
   if (blocked) return respond(blocked);
 
-  const auth = await requireUser();
+  const auth = await requireUser({ write: true });
   if (!auth.user) return respond(auth.response);
 
   const body = await readJsonBody(request);

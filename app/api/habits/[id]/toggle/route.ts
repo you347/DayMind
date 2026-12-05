@@ -18,7 +18,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
   const blocked = guardWrite(request);
   if (blocked) return blocked;
 
-  const auth = await requireUser();
+  const auth = await requireUser({ write: true });
   if (!auth.user) return auth.response;
 
   const { id } = await context.params;

@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* 深色模式改为由 .dark 类驱动（Tailwind 4 默认跟随系统媒体查询，这里显式覆盖） */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * next/font 生成的 Geist 变量此前只挂在 body 上，而 Tailwind 的 font-sans 用的是
  * 默认系统栈，等于字体文件白下载、中文回退也各平台不一致。
@@ -9,6 +12,68 @@
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+
+/*
+ * Aurora 语义色板：晨光（浅色）与深夜（深色）。
+ * 所有业务组件只通过 var(--token) 取色，切换主题时无需逐组件改样式。
+ */
+:root {
+  --app-bg: #eef2fb;
+  --app-glow-1: rgba(125, 211, 252, 0.55);
+  --app-glow-2: rgba(196, 181, 253, 0.5);
+  --surface: rgba(255, 255, 255, 0.72);
+  --surface-strong: rgba(255, 255, 255, 0.94);
+  --surface-soft: rgba(255, 255, 255, 0.5);
+  --line: rgba(15, 23, 42, 0.08);
+  --ink-strong: #0f172a;
+  --ink-body: #334155;
+  --ink-muted: #64748b;
+  --accent: #4f46e5;
+  --accent-soft: rgba(79, 70, 229, 0.12);
+}
+
+.dark {
+  --app-bg: #0a1020;
+  --app-glow-1: rgba(56, 189, 248, 0.22);
+  --app-glow-2: rgba(168, 85, 247, 0.2);
+  --surface: rgba(20, 29, 48, 0.72);
+  --surface-strong: rgba(23, 33, 54, 0.95);
+  --surface-soft: rgba(30, 41, 64, 0.5);
+  --line: rgba(148, 163, 184, 0.2);
+  --ink-strong: #f1f5f9;
+  --ink-body: #cbd5e1;
+  --ink-muted: #94a3b8;
+  --accent: #818cf8;
+  --accent-soft: rgba(129, 140, 248, 0.18);
+
+  /* 覆盖 Tailwind 内建色板，让既有 bg-white / text-slate-* 工具类自动适配深色 */
+  --color-white: #131c2e;
+  --color-slate-50: #0b1220;
+  --color-slate-100: #111a2e;
+  --color-slate-200: #1b2740;
+  --color-slate-300: #2a3a58;
+  --color-slate-400: #64748b;
+  --color-slate-500: #94a3b8;
+  --color-slate-600: #cbd5e1;
+  --color-slate-700: #e2e8f0;
+  --color-slate-800: #f1f5f9;
+  --color-slate-900: #f8fafc;
+}
+
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  min-height: 100vh;
+  background-color: var(--app-bg);
+  color: var(--ink-body);
+  transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 .scrollbar-hide::-webkit-scrollbar {
@@ -21,7 +86,7 @@
 
 /* 自定义圆角按钮没有焦点样式，键盘操作时只能依赖浏览器默认 outline */
 :is(a, button, [role="button"], summary):focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 

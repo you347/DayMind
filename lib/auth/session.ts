@@ -17,6 +17,8 @@ export const SESSION_COOKIE = 'daymind_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** 剩余不足 20 天时滑动续期，避免活跃用户被强制下线 */
 const REFRESH_THRESHOLD_MS = 20 * 24 * 60 * 60 * 1000;
+/** lastSeenAt 按 5 分钟节流写入，避免每个请求都产生一次 UPDATE */
+const LAST_SEEN_THRESHOLD_MS = 5 * 60 * 1000;
 
 export interface AuthUser {
   id: string;
@@ -82,6 +84,12 @@ export async function resolveSession(token: string): Promise<AuthUser | null> {
   if (session.expiresAt.getTime() - now < REFRESH_THRESHOLD_MS) {
     await prisma.session
       .update({ where: { tokenHash }, data: { expiresAt: sessionExpiry(now) } })
+      .catch(() => undefined);
+  }
+
+  if (now - session.lastSeenAt.getTime() > LAST_SEEN_THRESHOLD_MS) {
+    await prisma.session
+      .update({ where: { tokenHash }, data: { lastSeenAt: new Date(now) } })
       .catch(() => undefined);
   }
 

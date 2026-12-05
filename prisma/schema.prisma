@@ -16,17 +16,23 @@ model User {
   passwordHash  String // scrypt$N$r$p$salt$hash，!unusable 表示不可登录
   displayName   String    @default("DayMind 用户")
   emailVerified Boolean   @default(false)
+  /// 分享即捕获令牌：/inbox/[token] 无会话写入，可随时重置
+  inboxToken    String?   @unique
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  sessions      Session[]
-  tasks         Task[]
-  habits        Habit[]
-  chatMessages  ChatMessage[]
-  preference    Preference?
-  focusSessions FocusSession[]
-  moodLogs      MoodLog[]
-  apiKeys       ApiKey[]
+  sessions       Session[]
+  tasks          Task[]
+  habits         Habit[]
+  chatMessages   ChatMessage[]
+  preference     Preference?
+  focusSessions  FocusSession[]
+  moodLogs       MoodLog[]
+  apiKeys        ApiKey[]
+  aiProviders    AiProvider[]
+  journalEntries JournalEntry[]
+  goals          Goal[]
+  notifications  Notification[]
 }
 
 // 外部智能体接入凭证：只存令牌 SHA-256 摘要，明文仅在创建时返回一次
@@ -36,6 +42,8 @@ model ApiKey {
   name       String // 用户可读的用途名，如「我的另一个 agent」
   tokenHash  String    @unique
   prefix     String // 前 8 位，列表页展示用，避免暴露完整 key
+  /// read = 只读；write = 读写（默认）；admin = 额外允许导出全量数据
+  scope      String    @default("write")
   createdAt  DateTime  @default(now())
   lastUsedAt DateTime?
   revokedAt  DateTime?
@@ -44,17 +52,104 @@ model ApiKey {
   @@index([userId])
 }
 
+// 灵动岛通知：独立于日历任务，避免提醒污染排程、冲突检测与统计
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String   @default("")
+  level     String   @default("info") // info | success | warning
+  dedupeKey String?
+  readAt    DateTime?
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+// 用户的模型服务配置：本地 llama.cpp / Ollama 与云端 OpenAI 兼容服务共用一张表
+model AiProvider {
+  id            String    @id @default(cuid())
+  userId        String
+  name          String // 用户可读名，如「DeepSeek」「本机 llama.cpp」
+  kind          String    @default("cloud") // local | cloud
+  baseUrl       String // 存根地址或 /v1，读取时统一 normalizeAiUrl
+  /// AES-256-GCM 密文（iv.tag.cipher 的 base64 拼接）；空字符串表示无需 Key
+  apiKeyEnc     String    @default("")
+  model         String
+  isDefault     Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastTestedAt  DateTime?
+  lastTestOk    Boolean?
+  lastTestError String?
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// 每天一条日记：与 MoodLog 的时间序列不同，这里按日期唯一，可反复编辑
+model JournalEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  date      String // YYYY-MM-DD
+  content   String   @default("")
+  mood      String?
+  energy    Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId, date])
+}
+
+// 长期目标 / 项目：任务可归属到一个目标，周报按目标聚合
+model Goal {
+  id         String   @id @default(cuid())
+  userId     String
+  title      String
+  desc       String   @default("")
+  color      String   @default("blue")
+  targetDate String?
+  status     String   @default("active") // active | done | archived
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks      Task[]
+
+  @@index([userId, status])
+}
+
 // 会话：只存令牌的 SHA-256 摘要，cookie 里放原始随机令牌
 model Session {
-  tokenHash String   @id
-  userId    String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-  userAgent String?
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String   @id
+  userId     String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  userAgent  String?
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+// 登录安全事件：密码/验证码登录的成败记录，append-only
+model LoginEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  email     String
+  success   Boolean
+  reason    String?
+  ip        String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model Task {
@@ -74,12 +169,17 @@ model Task {
   reminderAt       String? // ISO 时间字符串，由客户端按本地时区解释
   source           String   @default("user")
   repeatRule       String   @default("none") // none | daily | weekdays | weekly，新建时展开为具体日期
+  /// 固定时间的任务（课程、会议）不参与一键重排；手写任务默认 true，AI/模板/导入默认 false
+  fixed            Boolean  @default(false)
+  goalId           String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal             Goal?    @relation(fields: [goalId], references: [id], onDelete: SetNull)
   subtasks         Subtask[]
 
   @@index([userId, date])
+  @@index([userId, goalId])
 }
 
 // 任务子项（检查清单），随任务一起展示与勾选
@@ -144,6 +244,12 @@ model Preference {
   reminderSound Boolean  @default(true)
   /** 天气城市（空字符串 = 使用服务端 WEATHER_CITY，未配置则默认北京） */
   city          String   @default("")
+  /** 浏览器定位保存的纬度；null 表示未设置 */
+  latitude      Float?
+  /** 浏览器定位保存的经度；null 表示未设置 */
+  longitude     Float?
+  /** AI 产出 plan/ops 时是否先预览再落库；本地模型输出不稳，默认开启 */
+  confirmBeforeApply Boolean @default(true)
   updatedAt     DateTime @updatedAt
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

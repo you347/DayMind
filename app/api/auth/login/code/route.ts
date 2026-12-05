@@ -2,7 +2,10 @@ import type { NextResponse } from 'next/server';
 import { attachSessionCookie, authErrorResponse, authService } from '@/lib/auth';
 import { loginCodeSchema } from '@/lib/auth/credentials';
 import { loginIpLimiter } from '@/lib/auth/rate-limit';
+import { prisma } from '@/lib/db';
+import { AppError } from '@/lib/errors';
 import { fail, getClientIp, guardWrite, ok, readJsonBody } from '@/lib/http';
+import { recordLoginEvent } from '@/lib/security-events';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,10 +37,32 @@ export async function POST(request: Request): Promise<NextResponse> {
       parsed.data,
       request.headers.get('user-agent'),
     );
+    await recordLoginEvent({
+      userId: user.id,
+      email: user.email,
+      success: true,
+      reason: null,
+      ip,
+      userAgent: request.headers.get('user-agent'),
+    });
+
     const response = ok({ user });
     attachSessionCookie(response, session, request);
     return response;
   } catch (error) {
+    const failureUser = await prisma.user
+      .findUnique({ where: { email: parsed.data.email }, select: { id: true } })
+      .catch(() => null);
+
+    await recordLoginEvent({
+      userId: failureUser?.id ?? null,
+      email: parsed.data.email,
+      success: false,
+      reason: error instanceof AppError ? error.code : 'UNKNOWN',
+      ip,
+      userAgent: request.headers.get('user-agent'),
+    });
+
     return authErrorResponse(error);
   }
 }

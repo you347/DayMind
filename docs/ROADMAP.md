@@ -2,7 +2,7 @@
 
 ## 文档说明
 
-- 本文记录 DayMind 截至 **2026-11-17** 的已完成阶段、当前基线与后续方向。
+- 本文记录 DayMind 截至 **2026-12-02** 的已完成阶段、当前基线与后续方向。
 - 依据：当前工作区代码、`prisma/migrations`、`package.json`、`next.config.ts`、CI 配置与 `git log`。
 - 需要说明的是，仓库 `git log` 目前只有两个提交（脚手架、早期 API 接入），P2 之后的功能主要存在于工作区文件中，尚未形成提交历史。因此阶段划分以迁移目录和代码现状为准，提交记录只作参考。
 - 本文只做规划，不代表已排期；未完成项需要在动手前单独确认范围与验收标准。
@@ -22,6 +22,8 @@
 | P4-B | 天气感知与规划增强 | 已完成 | `lib/weather.ts`、`/api/weather`、迁移 `20261116190000_add_preference_city` |
 | P4-C | 账号体系与多用户数据隔离 | 已完成 | `lib/auth/*`、`app/login`、迁移 `20261117193000_add_auth` |
 | P5 | 可靠性、部署与体验增强 | 进行中（P5-A 部分完成） | 见「后续方向」 |
+| P6 | 云端模型、日程自愈与平台入口（V3） | 已完成 | `docs/AGENT_V3_PLAN.md`、迁移 `20261125224000_add_v3_provider_journal_goal` |
+| P7 | Aurora 升级：主题、命令面板、周视图、备份导入、会话安全、通知中心、洞察增强、每日仪式、快照窗口化 | 已完成（2026-12-02） | `lib/theme.ts`、`CommandPalette.tsx`、`CalendarView` 周视图、`/api/import`、`/api/auth/sessions`、`NotificationCenter.tsx`、`lib/insights.ts`、`DailyRitualCard.tsx`、`GET /api/state` 窗口 |
 
 ## 已完成阶段
 
@@ -153,30 +155,49 @@
 - 发送限流：验证码每账号 3 封/10 分钟，找回按邮箱 3 封/10 分钟 + IP 10 封/小时；验证码邮件昵称做 HTML 转义。
 - 数据隔离：所有查询与更新都带 `userId`，别人的资源统一返回 404；接口层过滤 + 外键约束双层兜底。
 
-## 当前基线（2026-11-17）
+### P7 · Aurora 升级
+
+**目标**：在不引入第三方 UI/主题库的前提下，把界面升级为「晨光 Aurora」视觉并补齐深色模式，同时把命令面板、周视图、备份恢复、会话安全、通知中心、洞察增强、每日仪式与快照窗口化落地。
+
+**交付**
+
+- **主题基础设施**：`app/globals.css` 定义 `--app-bg`、`--app-glow-1` / `--app-glow-2`、`--surface`、`--surface-strong`、`--surface-soft`、`--line`、`--ink-strong` / `--ink-body` / `--ink-muted`、`--accent` / `--accent-soft` 等语义 token，`.dark` 同步覆盖 Tailwind 内建 `--color-white` 与 `--color-slate-*`；`lib/theme.ts` 提供 `ThemeMode` 与解析/读写/应用函数；`ThemeProvider` + `useTheme` 支持「跟随系统 / 晨光 / 深夜」三态，localStorage 持久化、`matchMedia` 跟随系统配色；`layout.tsx` 内联首屏脚本防止闪烁；localStorage 不可用时回退「跟随系统」。
+- **应用外壳与命令面板**：`AppShell` / `Sidebar` 改为晨光渐变光斑与语义 token 视觉；`CommandPalette` 支持 `Ctrl/Cmd+K` 打开、搜索任务、跳转今日 / 日历 / 习惯 / 洞察 / 日记 / 设置六个视图、新建任务与发起今日复盘，`↑` / `↓` 选择、`Enter` 执行、`Esc` 或点击外部关闭；`uiSlice` 增加 `commandOpen`。
+- **日历周视图与拖拽改期**：`CalendarView` 增加月 / 周切换（保持锚定日期）、7 天时间轴任务块与上一周 / 下一周 / 今天导航；未完成任务可拖到其它日期或时间段，经 `updateTask` 改期，失败回滚并提示；月视图保留冲突标记、溢出展开与点击编辑。
+- **备份导出与导入**：`lib/backup.ts` 提供 `BACKUP_VERSION = 2`、`backupPayloadSchema`、`buildBackup`、`importBackup` 与 `BackupImportResult`；`GET /api/export` 新增 `goals` / `journalEntries`；新增 `POST /api/import`，支持 merge / replace、10 MB 上限、覆盖二次确认、单事务回滚；`lib/errors.ts` 登记 `IMPORT_*` 与 `SESSION_*` 新错误码。
+- **设置页与前端客户端**：`lib/api.ts` 新增通知、会话、备份导入函数与类型；`BackupSection` 提供文件选择、合并 / 覆盖模式、覆盖确认与结果统计；`SessionSection` 展示设备列表、当前设备标记、撤销与最近登录事件；`SettingsView` 集成主题切换与两个面板。
+- **会话管理与登录事件**：Prisma `Session.lastSeenAt` + 新表 `LoginEvent` 与迁移 `20261202120000_add_session_management`；`lib/security-events.ts` 的 `recordLoginEvent` 永不抛错；新增 `GET /api/auth/sessions` 与 `DELETE /api/auth/sessions/[id]`；密码与验证码登录记录成功 / 失败事件；`resolveSession` 按 5 分钟节流刷新 `lastSeenAt`。
+- **通知中心**：灵动岛新增带未读角标的铃铛入口；`NotificationCenter` 展示最近 30 条、已读 / 未读样式、空状态、单条已读与全部已读；`GET /api/notifications` 返回 `read` 状态，`PATCH /api/notifications` 支持 `{ readAll: true }`；`notificationSlice` 提供 `markAllRead`。
+- **数据洞察增强**：`lib/insights.ts` 提供 `buildFocusHeatmap`、`buildHourlyFocus`、`calcHabitRate` 纯函数；`InsightsView` 新增最近 12 周专注热力图、近 28 天按小时分布与各习惯近 30 天完成率，既有指标与目标进度保留。
+- **每日仪式卡**：`DailyRitualCard` 按时段展示晨间规划（05:00–11:59）/ 晚间复盘（18:00–04:59）、今日完成进度与一键按钮；`ChatView` 在天气卡下方集成并复用现有 `send` 链路。
+- **快照窗口化**：`loadServerState` 默认取今天 -180 天 ~ 今天 +60 天任务并额外包含全部未完成任务，`all` 保持全量；`AppSnapshot.taskWindow` 落地；`GET /api/state?window=all` 返回全量；`authSlice` 以默认窗口 bootstrap。
+- **深色适配清扫**：登录页、收件箱页、错误页与 `JournalView` / `HabitsView` / `TaskEditor` / `RescheduleDialog` / `RightPanel` / `ScheduleCard` / `IslandWindow` 的硬编码标题色与页面渐变替换为语义 token。
+
+**说明**：本阶段只做视觉与体验升级，不引入新 UI 组件库；重复任务模型、Web Push、Redis 多实例限流、第三方日历 OAuth 与移动原生端仍在范围外。
+
+## 当前基线（2026-12-02）
 
 **数据与接口**
 
-- 12 个 Prisma 模型、11 个迁移（含 `User`（username/email 双唯一） / `Session` / `EmailToken` 与全表 `userId`）。
-- 24 个 Route Handler 文件，覆盖 auth（register/login/logout/me/password/forgot/reset/verify）、state、chat、tasks、subtasks、habits、focus、mood、weather、preferences、export、health。
+- 13 个 Prisma 模型、12 个迁移（含 `User`（username/email 双唯一） / `Session`（`lastSeenAt`） / `EmailToken` / `LoginEvent` 与全表 `userId`）。
+- Route Handlers 覆盖 auth（register/login/logout/me/password/forgot/reset/verify/sessions）、state、chat、tasks、subtasks、habits、focus、mood、weather、preferences、export、import、notifications、journal、goals、calendar、inbox、AI providers、keys 与 health。
 - SQLite 单库，邮箱 + 密码账号，数据按 `userId` 隔离；同一实例可注册多个独立个人账号。
 - 会话：HttpOnly cookie + 数据库令牌摘要，30 天滑动过期，改密码踢掉其它设备。
 
 **前端**
 
-- 5 个视图：`ChatView`、`CalendarView`、`InsightsView`、`HabitsView`、`SettingsView`；登录页 + 设置页账号区。
+- 6 个视图：`ChatView`、`CalendarView`、`InsightsView`、`HabitsView`、`JournalView`、`SettingsView`；登录页 + 设置页账号区，以及主题切换、备份导入、登录设备三个设置面板。
 - 首页在服务端校验会话，未登录直接跳 `/login`，不会先渲染主界面再闪一下。
-- Zustand 按域拆 7 个 slice（ui/auth/task/chat/preference/focus/editor），`useAppStore` 只做组合；服务端快照启动；任务 CRUD 乐观更新与回滚。
+- Zustand 按域拆 8 个 slice（ui/auth/task/chat/preference/focus/editor/notification），`useAppStore` 只做组合；服务端快照启动；任务 CRUD 乐观更新与回滚。
 - 桌面侧边栏（≥768px）、右侧面板（≥1280px）、移动端顶部导航；非首屏视图用 `next/dynamic` 懒加载。
-- 快捷键 `N` 新建任务、`/` 聚焦聊天。
+- 快捷键 `N` 新建任务、`/` 聚焦聊天、`Ctrl/Cmd+K` 打开命令面板；灵动岛内提供通知中心与未读角标。
 
 **质量**
 
-- 19 个测试文件、139 个用例：15 个文件是 node 环境的纯函数/schema 测试，4 个文件是 jsdom 组件测试（TaskEditor / AuthForm / AccountSection / ReminderWatcher，含 4 条 a11y 回归）。
-- 10 条 Playwright E2E：四字段注册进首页、账号+密码登录、邮箱+密码登录、邮箱验证码登录、登录失败、新建→完成→刷新、忘记密码、导出，以及登录页/首页首屏脚本体积门；跑在独立 `e2e.db` 与本地 SMTP sink 上，默认用本机 Edge（`PW_CHANNEL` 可覆盖）。
+- Vitest 单元测试 + jsdom 组件测试覆盖纯函数、schema 与关键交互（TaskEditor / AuthForm / AccountSection / ReminderWatcher 等，含 a11y 回归）。
+- Playwright E2E 覆盖注册进首页、账号+密码登录、邮箱+密码登录、邮箱验证码登录、登录失败、新建→完成→刷新、忘记密码、导出，以及登录页/首页首屏脚本体积门；跑在独立 `e2e.db` 与本地 SMTP sink 上，默认用本机 Edge（`PW_CHANNEL` 可覆盖）。
 - 两道非测试质量门：`check:errors`（错误码契约）与 `check:bundle`（gzip 体积预算）。
-- CI 两条 job：`ci` 执行迁移、lint、typecheck、错误码契约、测试、构建、总量体积预算；`e2e` 装 chromium 后跑 8 条浏览器用例（含首屏体积门）。
-- 当前没有组件测试、E2E 测试，也没有 AI 输出的离线评测集。
+- CI 两条 job：`ci` 执行迁移、lint、typecheck、错误码契约、测试、构建、总量体积预算；`e2e` 装 chromium 后跑浏览器用例（含首屏体积门）。
 
 ## 后续方向
 
@@ -226,11 +247,11 @@
 
 候选任务：
 
-1. **日历增强**：周视图、拖拽改期、跨天任务、月视图任务溢出详情。
-2. **AI 计划预览**：替换当天计划前展示差异（新增/删除/修改），由用户确认，降低误覆盖。
-3. **搜索与命令面板**：全局搜索任务/习惯/对话；命令面板聚合新建、跳转、复盘。
+1. **日历增强**：P7 已交付周视图、拖拽改期与月视图溢出详情；跨天任务仍待补。
+2. **AI 计划预览**：替换当天计划前展示差异（新增/删除/修改），由用户确认，降低误覆盖。V3 已交付执行前确认，P5 目标保持。
+3. **搜索与命令面板**：P7 已交付 `Ctrl/Cmd+K` 命令面板（任务搜索、六个视图跳转、新建任务、今日复盘）；习惯/对话全文搜索仍待补。
 4. **任务模板**：把常用安排保存为模板，一键生成。
-5. **洞察扩展**：专注时段分布、习惯完成率、周对比、可导出的统计摘要。
+5. **洞察扩展**：P7 已交付专注热力图、按小时分布与习惯完成率；周对比、可导出的统计摘要仍待补。
 6. **移动端优化**：底部导航、触控目标、窄屏任务编辑流程。
 
 **验收**：核心路径（聊天生成 → 调整 → 完成 → 复盘）在桌面与窄屏都能完成，且不引入不可逆的数据操作。
@@ -270,8 +291,10 @@
 | 环境变量校验不阻塞启动 | 启动打日志，`/api/health` 暴露状态 | 配置错误仍可能到首次对话才暴露 | 生产环境可改为 fail-fast |
 | 重复任务展开 30 天 | 独立任务行 | 无法整组编辑、长期会累积数据 | 升级为系列 + 例外模型 |
 | 提醒依赖页面 | 30 秒轮询 | 页面关闭不提醒 | 评估 Web Push / 后台调度 |
-| 只有导出 | `/api/export` | 换机恢复靠手工 | 增加导入与格式版本 |
-| 日历仅月视图 | 「周」按钮无行为 | 交互暗示未兑现 | 实现周视图或移除按钮 |
+| 只有导出 | 备份导出 + 导入（merge / replace） | 已由 P7 解决；导入有 10 MB 上限与单事务回滚 | 保持备份格式版本化（当前 `version: 2`） |
+| 日历仅月视图 | 月 / 周视图 + 拖拽改期 | 已由 P7 解决；跨天任务仍不支持 | 后续按需扩展跨天任务 |
+| 通知只有页面内入口 | 通知中心 + 已读状态 | 无 Web Push，页面关闭后不提醒 | 需要后台提醒时再评估 Service Worker Push |
+| 深色主题未全站审计 | 语义 token + Tailwind 色板覆盖 | 主要界面可读，未跑全站对比度审计 | 后续用 axe 覆盖关键路径 |
 | 旧数据只归第一个账号 | 迁移后挂 `legacy-owner` | 第二个账号从空白开始 | 注册页已提示；如需拆分需手工处理 |
 | 提交历史不完整 | 只有 2 个提交 | 难以追溯变更 | 在阶段性工作完成后形成提交与标签 |
 | 日志实现分散 | chat 路由自带 log 实现 | 字段与 `logApi` 略有差异 | 统一走 `lib/http.ts` 的 `logApi` |
@@ -281,7 +304,7 @@
 - 多人协作、组织/权限、评论与共享日程：账号体系已有，但产品定位仍是「个人日程」，不做组织与共享。
 - 微服务拆分、消息队列、GraphQL：当前体量不需要，先保持单体 Route Handlers。
 - 自研模型或本地推理运行时：继续使用 OpenAI 兼容接口，重点放在可靠性与评测。
-- 复杂主题系统与组件库迁移：现有 Tailwind + 自定义组件足够，优先解决功能与数据问题。
+- 复杂主题系统与组件库迁移：P7 已用 Tailwind 4 CSS-first 的语义 token 实现晨光 / 深夜双主题与三态切换，仍不引入第三方 UI/主题库。
 
 ## 验证清单
 
@@ -315,3 +338,4 @@ npx prisma generate
 ## 变更记录
 
 - 2026-11-16：首次整理阶段规划，覆盖 P0–P4-B 与后续 P5 方向。
+- 2026-12-02：新增 P7「Aurora 升级」阶段，记录主题系统、命令面板、日历周视图与拖拽、备份导入、会话管理、通知中心、洞察增强、每日仪式卡与快照窗口化。
