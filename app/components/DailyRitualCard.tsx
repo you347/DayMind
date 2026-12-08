@@ -131,7 +131,7 @@ export default function DailyRitualCard({
             type="button"
             onClick={() => onStart(kind)}
             disabled={disabled}
-            className="flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2.5 text-[13px] font-bold text-white shadow-sm transition-[transform,opacity] duration-200 hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2.5 text-[13px] font-bold text-[var(--on-accent)] shadow-sm transition-[transform,opacity] duration-200 hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {copy.action}
             <ArrowRight size={15} />

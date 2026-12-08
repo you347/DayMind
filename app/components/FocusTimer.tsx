@@ -78,13 +78,13 @@ function TimerWidget({ focus, stopFocus }: { focus: FocusSession; stopFocus: () 
       ) : (
         <>
           <svg viewBox="0 0 64 64" className="w-10 h-10 -rotate-90 shrink-0" aria-hidden="true">
-            <circle cx="32" cy="32" r={R} fill="none" stroke="#E8EDF5" strokeWidth="6" />
+            <circle cx="32" cy="32" r={R} fill="none" stroke="var(--line)" strokeWidth="6" />
             <circle
               cx="32"
               cy="32"
               r={R}
               fill="none"
-              stroke="#3B82F6"
+              stroke="var(--accent)"
               strokeWidth="6"
               strokeLinecap="round"
               strokeDasharray={RING_CIRC}

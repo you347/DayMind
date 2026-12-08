@@ -36,9 +36,9 @@ const ICON_MAP: Record<string, React.ReactNode> = Object.fromEntries(
 
 const COLOR_STYLES: Record<HabitColor, { bubble: string; dot: string; outline: string }> = {
   blue: { bubble: 'bg-[var(--accent-soft)] text-[var(--accent)]', dot: 'bg-[var(--accent)]', outline: 'border-[var(--accent-soft)] text-[var(--accent)]' },
-  purple: { bubble: 'bg-[#F5F3FF] text-[#8B5CF6]', dot: 'bg-[#8B5CF6]', outline: 'border-[#DDD6FE] text-[#8B5CF6]' },
-  green: { bubble: 'bg-[#ECFDF5] text-[#10B981]', dot: 'bg-[#10B981]', outline: 'border-[#A7F3D0] text-[#10B981]' },
-  rose: { bubble: 'bg-[#FFF1F2] text-[#F43F5E]', dot: 'bg-[#F43F5E]', outline: 'border-[#FECDD3] text-[#F43F5E]' },
+  purple: { bubble: 'bg-[var(--purple-soft)] text-[var(--purple)]', dot: 'bg-[var(--purple)]', outline: 'border-[var(--purple-soft)] text-[var(--purple)]' },
+  green: { bubble: 'bg-[var(--success-soft)] text-[var(--success)]', dot: 'bg-[var(--success)]', outline: 'border-[var(--success-soft)] text-[var(--success)]' },
+  rose: { bubble: 'bg-[var(--danger-soft)] text-[var(--danger)]', dot: 'bg-[var(--danger)]', outline: 'border-[var(--danger-soft)] text-[var(--danger)]' },
   slate: { bubble: 'bg-slate-100 text-slate-500', dot: 'bg-slate-400', outline: 'border-slate-200 text-slate-500' },
 };
 
@@ -203,7 +203,7 @@ export default function HabitsView() {
             type="button"
             onClick={() => void handleAdd()}
             disabled={adding || !name.trim()}
-            className="flex items-center gap-1.5 bg-blue-600 text-white text-xs font-bold px-5 py-2.5 rounded-xl hover:bg-blue-700 transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 bg-blue-600 text-[var(--on-accent)] text-xs font-bold px-5 py-2.5 rounded-xl hover:bg-blue-700 transition-colors disabled:opacity-50"
           >
             <Plus size={15} /> 添加习惯
           </button>
@@ -262,7 +262,7 @@ export default function HabitsView() {
                   onClick={() => void handleToggle(habit, today)}
                   className={`w-11 h-11 shrink-0 rounded-full flex items-center justify-center border-2 transition-all active:scale-90 ${
                     checkedToday
-                      ? `${styles.dot} border-transparent text-white shadow-inner`
+                      ? `${styles.dot} border-transparent text-[var(--on-accent)] shadow-inner`
                       : `${styles.outline} bg-white hover:bg-slate-50`
                   }`}
                 >

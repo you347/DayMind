@@ -4,12 +4,14 @@ import {
   BarChart3,
   CalendarDays,
   MoonStar,
+  Plus,
   RefreshCw,
   Search,
   Send,
   Sparkles,
   User,
 } from 'lucide-react';
+import { ThinkingOrb } from 'thinking-orbs';
 import { isTaskOnDate, useAppStore } from '../../store/useAppStore';
 import { dateKeyFromOffset, todayKey } from '../../../lib/date';
 import { ApiError, applyChatPreview, requestChatStream } from '../../../lib/api';
@@ -29,6 +31,10 @@ const FILTERS: { key: TaskFilter; label: string }[] = [
   { key: 'done', label: '已完成' },
 ];
 
+/** 快捷指令宫格单元样式，六个按钮共用 */
+const QUICK_ITEM_CLASS =
+  'flex items-center gap-2 rounded-2xl px-3 py-2.5 text-left text-[12px] font-bold text-[var(--ink-body)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:opacity-40';
+
 export default function ChatView() {
   const [inputValue, setInputValue] = useState('');
   const [failedPrompt, setFailedPrompt] = useState<{
@@ -38,6 +44,8 @@ export default function ChatView() {
   } | null>(null);
   const [filter, setFilter] = useState<TaskFilter>('today');
   const [query, setQuery] = useState('');
+  /** 快捷指令宫格是否展开（glass-tab-menu 的「标签栏 ↔ 六宫格」形变） */
+  const [quickOpen, setQuickOpen] = useState(false);
   /** 流式回复进行中的已上屏文本（null = 尚未有增量，显示骨架屏） */
   const [streamText, setStreamText] = useState<string | null>(null);
   /** 待确认的 AI 改动；同一时间只保留一个（新预览直接覆盖旧的） */
@@ -238,6 +246,23 @@ export default function ChatView() {
     pinnedToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
   };
 
+  // 快捷指令宫格：Esc 收起，避免遮挡对话区
+  useEffect(() => {
+    if (!quickOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setQuickOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [quickOpen]);
+
+  /**
+   * 快捷指令宫格（fork 自 LeiBox glass-tab-menu 的「标签栏 ↔ 六宫格」形变）：
+   * 收起态显示 3 个胶囊；点加号后加号旋转成关闭、胶囊淡出、上方展开六宫格。
+   * 宫格项直接写在 JSX 里而不经过渲染期数组，避免 react-hooks/refs 把
+   * 渲染期创建的闭包数组误判为 ref 访问。
+   */
+
   return (
     <div className="flex-1 h-full relative overflow-hidden flex flex-col">
       <WeatherCard />
@@ -274,7 +299,7 @@ export default function ChatView() {
             >
               <div
                 className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 mt-1 shadow-md ${
-                  message.role === 'ai' ? 'bg-blue-500 text-white' : 'bg-slate-100 text-slate-500'
+                  message.role === 'ai' ? 'bg-blue-500 text-[var(--on-accent)]' : 'bg-slate-100 text-slate-500'
                 }`}
               >
                 {message.role === 'ai' ? <Sparkles size={20} /> : <User size={20} />}
@@ -282,7 +307,7 @@ export default function ChatView() {
               <div className="space-y-4 w-full min-w-0">
                 <div
                   className={`p-5 rounded-[24px] text-[15px] shadow-sm leading-relaxed whitespace-pre-wrap ${
-                    message.role === 'ai' ? 'bg-white text-slate-700' : 'bg-blue-600 text-white'
+                    message.role === 'ai' ? 'bg-white text-slate-700' : 'bg-blue-600 text-[var(--on-accent)]'
                   }`}
                 >
                   {isLast && sending && message.role === 'ai' && streamText !== null ? (
@@ -301,13 +326,9 @@ export default function ChatView() {
                       role="status"
                       aria-label="DayMind 正在思考"
                     >
-                      {[0, 1, 2].map((dot) => (
-                        <span
-                          key={dot}
-                          className="w-2 h-2 rounded-full bg-blue-300 animate-bounce"
-                          style={{ animationDelay: `${dot * 150}ms` }}
-                        />
-                      ))}
+                      {/* LeiBox thinking-orbs 的渲染核心（thinking-orbs@0.3.2 · MIT）。
+                          theme="auto" 会监听祖先的 .dark 类，与项目的 Aurora 主题同步。 */}
+                      <ThinkingOrb state="working" size={20} aria-hidden="true" />
                     </span>
                   ) : (
                     message.content
@@ -318,20 +339,39 @@ export default function ChatView() {
                   <div className="space-y-3 pt-2">
                     {isLast && (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {FILTERS.map((item) => (
-                          <button
-                            key={item.key}
-                            type="button"
-                            onClick={() => setFilter(item.key)}
-                            className={`text-[11px] font-bold px-3 py-1.5 rounded-full active:scale-[0.97] transition-[background-color,color,box-shadow,transform] duration-200 ${
-                              filter === item.key
-                                ? 'bg-blue-600 text-white shadow-sm'
-                                : 'bg-white/70 text-slate-400 hover:text-blue-500'
-                            }`}
-                          >
-                            {item.label}
-                          </button>
-                        ))}
+                        {/*
+                          横向玻璃标签栏（fork 自 LeiBox glass-tab-menu 的滑动选中块）：
+                          等宽标签 + 半透明选中块连续滑动，偏移量由 --dm-tab-index 算出。
+                        */}
+                        <div
+                          className="relative flex shrink-0 rounded-full border border-[var(--line)] bg-[var(--surface-soft)] p-0.5"
+                          style={
+                            {
+                              '--dm-tab-count': FILTERS.length,
+                              '--dm-tab-index': Math.max(
+                                0,
+                                FILTERS.findIndex((entry) => entry.key === filter),
+                              ),
+                            } as React.CSSProperties
+                          }
+                        >
+                          <span className="dm-tabs-glass" aria-hidden="true" />
+                          {FILTERS.map((item) => (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => setFilter(item.key)}
+                              aria-pressed={filter === item.key}
+                              className={`relative z-10 w-[3.5rem] whitespace-nowrap rounded-full px-3 py-1.5 text-center text-[11px] font-bold transition-colors duration-200 ${
+                                filter === item.key
+                                  ? 'text-[var(--accent)]'
+                                  : 'text-[var(--ink-muted)] hover:text-[var(--ink-body)]'
+                              }`}
+                            >
+                              {item.label}
+                            </button>
+                          ))}
+                        </div>
                         <div className="relative ml-auto min-w-[130px]">
                           <Search
                             size={13}
@@ -402,30 +442,134 @@ export default function ChatView() {
       </div>
 
       <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] sm:w-[85%] max-w-3xl bg-white/80 backdrop-blur-xl border border-white rounded-[32px] shadow-lg p-2 flex items-center gap-2 sm:gap-3 transition-[background-color,border-color,box-shadow] duration-200 focus-within:bg-white focus-within:border-blue-200 focus-within:shadow-xl">
+        {/* 六宫格：仅有展开时才挂载，避免收起态留下可聚焦的隐藏按钮 */}
+        {quickOpen && (
+          <div
+            id="daymind-quick-grid"
+            className="absolute bottom-full left-0 right-0 mb-2 rounded-[28px] border border-[var(--line)] bg-[var(--surface-strong)] p-2 shadow-xl backdrop-blur-2xl animate-in fade-in slide-in-from-bottom-2 duration-200"
+          >
+            <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => {
+                  setQuickOpen(false);
+                  void send('帮我制定今天的学习与工作计划');
+                }}
+                className={QUICK_ITEM_CLASS}
+              >
+                <Sparkles size={15} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                <span className="truncate">生成今日计划</span>
+              </button>
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => {
+                  setQuickOpen(false);
+                  void send('帮我规划明天的安排', dateKeyFromOffset(1));
+                }}
+                className={QUICK_ITEM_CLASS}
+              >
+                <CalendarDays size={15} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                <span className="truncate">规划明天</span>
+              </button>
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => {
+                  setQuickOpen(false);
+                  void send('帮我复盘一下今天', undefined, 'review');
+                }}
+                className={QUICK_ITEM_CLASS}
+              >
+                <MoonStar size={15} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                <span className="truncate">复盘今天</span>
+              </button>
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => {
+                  setQuickOpen(false);
+                  void send('帮我看看这周的状态', undefined, 'weekly-review');
+                }}
+                className={QUICK_ITEM_CLASS}
+              >
+                <BarChart3 size={15} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                <span className="truncate">每周洞察</span>
+              </button>
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => {
+                  setQuickOpen(false);
+                  void send('帮我把今天的待办整理一下');
+                }}
+                className={QUICK_ITEM_CLASS}
+              >
+                <Search size={15} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                <span className="truncate">整理今日待办</span>
+              </button>
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => {
+                  setQuickOpen(false);
+                  openTaskEditor();
+                }}
+                className={QUICK_ITEM_CLASS}
+              >
+                <Plus size={15} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                <span className="truncate">新建任务</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <button
           type="button"
-          onClick={() => void send('帮我规划明天的安排', dateKeyFromOffset(1))}
+          onClick={() => setQuickOpen((value) => !value)}
           disabled={sending}
-          className="hidden sm:flex items-center gap-1 text-[11px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 active:scale-[0.97] disabled:opacity-50 px-3 py-2 rounded-full transition-[background-color,transform] duration-200 shrink-0"
+          aria-label={quickOpen ? '收起快捷指令' : '展开快捷指令'}
+          aria-expanded={quickOpen}
+          aria-controls="daymind-quick-grid"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] active:scale-95 disabled:opacity-50 transition-[transform,opacity] duration-200"
         >
-          <CalendarDays size={14} /> 规划明天
+          <Plus
+            size={16}
+            aria-hidden="true"
+            className="transition-transform duration-300"
+            style={{ transform: quickOpen ? 'rotate(45deg)' : 'rotate(0deg)' }}
+          />
         </button>
-        <button
-          type="button"
-          onClick={() => void send('帮我复盘一下今天', undefined, 'review')}
-          disabled={sending}
-          className="hidden sm:flex items-center gap-1 text-[11px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 active:scale-[0.97] disabled:opacity-50 px-3 py-2 rounded-full transition-[background-color,transform] duration-200 shrink-0"
-        >
-          <MoonStar size={14} /> 复盘今天
-        </button>
-        <button
-          type="button"
-          onClick={() => void send('帮我看看这周的状态', undefined, 'weekly-review')}
-          disabled={sending}
-          className="hidden md:flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 active:scale-[0.97] disabled:opacity-50 px-3 py-2 rounded-full transition-[background-color,transform] duration-200 shrink-0"
-        >
-          <BarChart3 size={14} /> 每周洞察
-        </button>
+
+        {!quickOpen && (
+          <>
+            <button
+              type="button"
+              onClick={() => void send('帮我规划明天的安排', dateKeyFromOffset(1))}
+              disabled={sending}
+              className="hidden sm:flex items-center gap-1 text-[11px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 active:scale-[0.97] disabled:opacity-50 px-3 py-2 rounded-full transition-[background-color,transform] duration-200 shrink-0"
+            >
+              <CalendarDays size={14} /> 规划明天
+            </button>
+            <button
+              type="button"
+              onClick={() => void send('帮我复盘一下今天', undefined, 'review')}
+              disabled={sending}
+              className="hidden sm:flex items-center gap-1 text-[11px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 active:scale-[0.97] disabled:opacity-50 px-3 py-2 rounded-full transition-[background-color,transform] duration-200 shrink-0"
+            >
+              <MoonStar size={14} /> 复盘今天
+            </button>
+            <button
+              type="button"
+              onClick={() => void send('帮我看看这周的状态', undefined, 'weekly-review')}
+              disabled={sending}
+              className="hidden md:flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 active:scale-[0.97] disabled:opacity-50 px-3 py-2 rounded-full transition-[background-color,transform] duration-200 shrink-0"
+            >
+              <BarChart3 size={14} /> 每周洞察
+            </button>
+          </>
+        )}
         <input
           ref={inputRef}
           value={inputValue}
@@ -439,7 +583,7 @@ export default function ChatView() {
           type="button"
           onClick={handleSend}
           disabled={sending || !inputValue.trim()}
-          className="bg-blue-600 text-white px-6 py-3 rounded-[24px] text-sm font-semibold flex items-center gap-2 hover:bg-blue-700 hover:shadow-md active:scale-[0.98] transition-[background-color,box-shadow,transform] duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="bg-blue-600 text-[var(--on-accent)] px-6 py-3 rounded-[24px] text-sm font-semibold flex items-center gap-2 hover:bg-blue-700 hover:shadow-md active:scale-[0.98] transition-[background-color,box-shadow,transform] duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Send size={18} /> {sending ? '思考中' : '发送'}
         </button>

@@ -9,8 +9,18 @@ import { FocusSessionRecord, GoalData, HabitData, Mood, MoodLogRecord, TaskData 
 
 type Range = 'week' | 'month';
 
-/** 热力等级 0-4 对应的底色，与 buildFocusHeatmap 的 level 一一对应 */
-const HEAT_CLASSES = ['bg-slate-100', 'bg-blue-100', 'bg-blue-300', 'bg-blue-500', 'bg-blue-700'] as const;
+/**
+ * 热力等级 0-4 对应的底色，与 buildFocusHeatmap 的 level 一一对应。
+ * 走 --heat-* token 而不是 Tailwind 色阶：.dark 会 remap blue-100 等档位，
+ * 那样深色下 0→4 的亮度顺序会倒挂。
+ */
+const HEAT_CLASSES = [
+  'bg-[var(--heat-0)]',
+  'bg-[var(--heat-1)]',
+  'bg-[var(--heat-2)]',
+  'bg-[var(--heat-3)]',
+  'bg-[var(--heat-4)]',
+] as const;
 
 const MOOD_LABEL: Record<Mood, string> = {
   happy: '愉悦',
@@ -251,7 +261,7 @@ export default function InsightsView() {
                         : '4px',
                     }}
                   >
-                    <div className="absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-slate-800 text-white text-[10px] py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                    <div className="absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-[var(--ink-strong)] text-[var(--app-bg)] text-[10px] py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity z-10">
                       {bar.minutes > 0 ? `${bar.minutes} 分钟` : '无记录'}
                     </div>
                   </div>
@@ -322,13 +332,13 @@ export default function InsightsView() {
                         ? `${point.hint} · 平均 ${point.energy}% · ${point.count} 次`
                         : `${point.hint} · 无记录`
                     }
-                    className="w-full rounded-md bg-gradient-to-t from-indigo-400 to-indigo-200 transition-all duration-500 group-hover:brightness-110 relative"
+                    className="w-full rounded-md bg-gradient-to-t from-indigo-400 to-indigo-300 transition-all duration-500 group-hover:brightness-110 relative"
                     style={{
                       height:
                         point.energy !== null ? `${Math.max(6, Math.round(point.energy * 0.4))}px` : '2px',
                     }}
                   >
-                    <div className="absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-slate-800 text-white text-[10px] py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                    <div className="absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-[var(--ink-strong)] text-[var(--app-bg)] text-[10px] py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity z-10">
                       {point.energy !== null ? `平均 ${point.energy}% · ${point.count} 次` : '无记录'}
                     </div>
                   </div>

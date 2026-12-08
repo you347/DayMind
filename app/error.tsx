@@ -34,7 +34,7 @@ export default function AppError({
           <button
             type="button"
             onClick={() => reset()}
-            className="px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors"
+            className="px-5 py-2.5 rounded-xl text-sm font-bold text-[var(--on-accent)] bg-blue-600 hover:bg-blue-700 transition-colors"
           >
             重试
           </button>

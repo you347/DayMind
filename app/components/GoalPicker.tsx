@@ -144,7 +144,7 @@ export default function GoalPicker({ value, onChange, disabled }: GoalPickerProp
             onClick={() => void handleCreate()}
             disabled={saving || !title.trim()}
             aria-label="确认新建目标"
-            className="shrink-0 p-2.5 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-40"
+            className="shrink-0 p-2.5 rounded-xl bg-blue-600 text-[var(--on-accent)] hover:bg-blue-700 transition-colors disabled:opacity-40"
           >
             <Check size={16} />
           </button>

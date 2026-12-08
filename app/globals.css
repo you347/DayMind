@@ -31,6 +31,29 @@
   --ink-muted: #64748b;
   --accent: #4f46e5;
   --accent-soft: rgba(79, 70, 229, 0.12);
+
+  /*
+   * 饱和底上的前景色。两个主题都必须是纯白：.dark 会把 --color-white remap 成深色表面色，
+   * 直接写 text-white 会在深色下变成深字压饱和底（对比度约 2.6:1）。
+   */
+  --on-accent: #ffffff;
+  --info: #2563eb;
+  --info-soft: #eff6ff;
+  --success: #059669;
+  --success-soft: #ecfdf5;
+  --warn: #d97706;
+  --warn-soft: #fffbeb;
+  --danger: #e11d48;
+  --danger-soft: #fff1f2;
+  --purple: #8b5cf6;
+  --purple-soft: #f5f3ff;
+  --shadow-soft: rgba(37, 99, 235, 0.2);
+  /* 热力图色阶：0→4 亮度单调递增，深浅两个主题都成立 */
+  --heat-0: #f1f5f9;
+  --heat-1: #dbeafe;
+  --heat-2: #93c5fd;
+  --heat-3: #3b82f6;
+  --heat-4: #1d4ed8;
 }
 
 .dark {
@@ -47,6 +70,24 @@
   --accent: #818cf8;
   --accent-soft: rgba(129, 140, 248, 0.18);
 
+  --on-accent: #ffffff;
+  --info: #93c5fd;
+  --info-soft: rgba(59, 130, 246, 0.18);
+  --success: #6ee7b7;
+  --success-soft: rgba(16, 185, 129, 0.18);
+  --warn: #fcd34d;
+  --warn-soft: rgba(245, 158, 11, 0.18);
+  --danger: #fda4af;
+  --danger-soft: rgba(244, 63, 94, 0.18);
+  --purple: #c4b5fd;
+  --purple-soft: rgba(139, 92, 246, 0.18);
+  --shadow-soft: rgba(0, 0, 0, 0.45);
+  --heat-0: #1b2740;
+  --heat-1: #1c3a6e;
+  --heat-2: #24509c;
+  --heat-3: #3369c9;
+  --heat-4: #5b8dee;
+
   /* 覆盖 Tailwind 内建色板，让既有 bg-white / text-slate-* 工具类自动适配深色 */
   --color-white: #131c2e;
   --color-slate-50: #0b1220;
@@ -59,7 +100,164 @@
   --color-slate-700: #e2e8f0;
   --color-slate-800: #f1f5f9;
   --color-slate-900: #f8fafc;
+
+  /*
+   * 浅色 chip 档位（-50/-100/-200）改成同色系半透明：项目里这三档只用作 chip 背景、
+   * 边框与渐变端点（已核对无 text-*-50/100/200 的前景用法），不 remap 的话亮色块会
+   * 直接贴在深色卡上。-400…-700 不 remap：它们同时被当背景和前景用，单个变量无法兼顾。
+   */
+  --color-blue-50: rgba(59, 130, 246, 0.14);
+  --color-blue-100: rgba(59, 130, 246, 0.2);
+  --color-blue-200: rgba(59, 130, 246, 0.3);
+  --color-indigo-50: rgba(99, 102, 241, 0.14);
+  --color-indigo-100: rgba(99, 102, 241, 0.2);
+  --color-indigo-200: rgba(99, 102, 241, 0.3);
+  --color-rose-50: rgba(244, 63, 94, 0.14);
+  --color-rose-100: rgba(244, 63, 94, 0.2);
+  --color-rose-200: rgba(244, 63, 94, 0.3);
+  --color-amber-50: rgba(245, 158, 11, 0.14);
+  --color-amber-100: rgba(245, 158, 11, 0.2);
+  --color-amber-200: rgba(245, 158, 11, 0.3);
+  --color-emerald-50: rgba(16, 185, 129, 0.14);
+  --color-emerald-100: rgba(16, 185, 129, 0.2);
+  --color-emerald-200: rgba(16, 185, 129, 0.3);
+  --color-green-50: rgba(34, 197, 94, 0.14);
+  --color-green-100: rgba(34, 197, 94, 0.2);
+  --color-purple-50: rgba(168, 85, 247, 0.14);
+  --color-purple-100: rgba(168, 85, 247, 0.2);
+  --color-sky-50: rgba(14, 165, 233, 0.14);
+  --color-sky-100: rgba(14, 165, 233, 0.2);
+  --color-sky-200: rgba(14, 165, 233, 0.3);
 }
+
+/*
+ * 固定深色表面（灵动岛、通知中心）：背景是硬编码近黑色，不跟随主题。
+ * 在其子树内把 --color-white 还原成纯白，否则深色模式下 text-white / text-white/60 /
+ * bg-white/10 / border-white/20 都会被上面的 surface remap 变成深色，文字几乎不可读。
+ */
+.dm-dark-surface {
+  --color-white: #ffffff;
+}
+
+/*
+ * ============================================================================
+ * 以下三个模式 fork 自 LeiBox 组件包，改为纯 CSS/轻量 React 实现，
+ * 以便用项目已有的 Aurora token 取色、跟随明暗主题、复用全局 reduced-motion 降级。
+ * 原设计署名保留在各组件文件头部注释中。
+ * ============================================================================
+ */
+
+/*
+ * 1) 任务元数据标签叠放（fork 自 LeiBox stacked-metadata）
+ * 默认态标签彼此叠放、给标题让出宽度；悬停或聚焦整行时向左展开。
+ * 原引擎用解析式阻尼弹簧（mass 1 / stiffness 175 / damping 20）逐帧驱动，
+ * 这里用等效的 CSS 过渡代替：右锚定顺序、重叠量与 z 序都与原实现一致，
+ * 但不为每个任务行各起一条 rAF 循环。
+ */
+.dm-meta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.dm-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+  /* 与卡片同色的描边，叠放时仍能看出每枚标签的边界 */
+  box-shadow: 0 0 0 3px var(--surface-strong);
+  transition: margin-right 300ms cubic-bezier(0.34, 1.32, 0.64, 1);
+}
+.dm-meta-pill:not(:last-child) {
+  margin-right: -15px;
+}
+/*
+ * 三种展开来源：整行 hover、整行 focus-within（键盘）、以及触屏的显式切换。
+ * --closed 表示用户主动收起，此时连 focus-within 也不展开——
+ * 否则点一下切换按钮后按钮自带焦点，收起动作会被 focus-within 立刻撤销。
+ */
+.group:hover .dm-meta:not(.dm-meta--closed) > .dm-meta-pill:not(:last-child),
+.group:focus-within .dm-meta:not(.dm-meta--closed) > .dm-meta-pill:not(:last-child) {
+  margin-right: 2px;
+}
+.dm-meta--open > .dm-meta-pill:not(:last-child) {
+  margin-right: 2px;
+}
+.dm-meta--closed > .dm-meta-pill:not(:last-child) {
+  margin-right: -15px;
+}
+/*
+ * 触屏没有 hover：收起态下用户无从展开，因此提供一个单击切换。
+ * 切换按钮只在无悬停能力的设备上出现，桌面继续用 hover/focus 展开，不额外占位。
+ */
+.dm-meta-toggle {
+  display: none;
+}
+@media (hover: none) {
+  .dm-meta-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+/*
+ * 3) 横向玻璃标签栏（fork 自 LeiBox glass-tab-menu 的滑动选中块）
+ * 半透明选中块在各标签之间连续滑动，而不是瞬换底色。
+ * 标签等宽，偏移量由 --dm-tab-index 算术得出，无需布局测量。
+ */
+.dm-tabs-glass {
+  position: absolute;
+  top: 0.125rem;
+  bottom: 0.125rem;
+  left: 0.125rem;
+  width: calc((100% - 0.25rem) / var(--dm-tab-count, 3));
+  border-radius: 9999px;
+  background: var(--surface-strong);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: 0 2px 8px -4px color-mix(in srgb, var(--accent) 55%, transparent);
+  transform: translateX(calc(var(--dm-tab-index, 0) * 100%));
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/*
+ * 2) 侧栏玻璃滑动选中块（fork 自 LeiBox glass-tab-menu）
+ * 选中块连续滑动到目标项，而不是瞬间换底色。
+ * 依赖 nav 上的 --dm-nav-index；所有导航项等高 + 统一 gap，偏移量纯算术得出，
+ * 不需要 useLayoutEffect / getBoundingClientRect 测量。
+ * 刻意不加 backdrop-filter：<main> 已是 backdrop-blur-3xl，
+ * 在 transform 动画元素上叠加模糊会每帧重算，代价过高。
+ */
+.dm-nav {
+  --dm-nav-item-h: 2.75rem;
+  --dm-nav-gap: 0.375rem;
+}
+.dm-nav-glass {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: var(--dm-nav-item-h);
+  border-radius: 20px;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.32),
+    0 8px 18px -10px color-mix(in srgb, var(--accent) 55%, transparent);
+  transform: translateY(
+    calc(var(--dm-nav-index, 0) * (var(--dm-nav-item-h) + var(--dm-nav-gap)))
+  );
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  will-change: transform;
+}
+
 
 html {
   color-scheme: light;

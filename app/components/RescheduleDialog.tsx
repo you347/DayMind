@@ -237,7 +237,7 @@ export default function RescheduleDialog({ date, onClose }: RescheduleDialogProp
             onClick={() => void handleReschedule()}
             disabled={running}
             aria-busy={running}
-            className="mt-5 w-full flex items-center justify-center gap-2 bg-blue-500 hover:bg-blue-600 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold py-3 rounded-2xl transition-all shadow-lg shadow-blue-200"
+            className="mt-5 w-full flex items-center justify-center gap-2 bg-blue-500 hover:bg-blue-600 disabled:opacity-60 disabled:cursor-not-allowed text-[var(--on-accent)] font-bold py-3 rounded-2xl transition-all shadow-lg shadow-blue-200"
           >
             {running ? (
               <>
@@ -338,7 +338,7 @@ export default function RescheduleDialog({ date, onClose }: RescheduleDialogProp
               onClick={() => void handleDone()}
               disabled={finishing}
               aria-busy={finishing}
-              className="flex items-center gap-1.5 bg-blue-500 hover:bg-blue-600 disabled:opacity-60 text-white text-sm font-bold px-6 py-2.5 rounded-2xl transition-colors shadow-lg shadow-blue-200"
+              className="flex items-center gap-1.5 bg-blue-500 hover:bg-blue-600 disabled:opacity-60 text-[var(--on-accent)] text-sm font-bold px-6 py-2.5 rounded-2xl transition-colors shadow-lg shadow-blue-200"
             >
               {finishing && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
               {finishing ? '刷新中…' : '完成'}

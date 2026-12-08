@@ -119,7 +119,7 @@ export default function TemplatePicker({ onApplied }: TemplatePickerProps) {
                       type="button"
                       onClick={() => void handleApply(template)}
                       disabled={applying}
-                      className="flex items-center justify-center gap-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 rounded-xl transition-colors"
+                      className="flex items-center justify-center gap-1.5 text-xs font-bold text-[var(--on-accent)] bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 rounded-xl transition-colors"
                     >
                       {applying ? (
                         <>

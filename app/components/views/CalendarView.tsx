@@ -16,6 +16,10 @@ import { dateKeyOf, todayKey, toDateKey } from '../../../lib/date';
 import { fetchConflicts } from '../../../lib/api';
 import { useAppStore } from '../../store/useAppStore';
 import RescheduleDialog from '../RescheduleDialog';
+import VelocityDragGhost, {
+  hideNativeDragImage,
+  type DragGhostSpec,
+} from '../leibox/VelocityDragGhost';
 
 interface CalendarViewProps {
   tasks?: TaskData[];
@@ -88,6 +92,8 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
   const [conflictRefresh, setConflictRefresh] = useState(0);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  /** 拖拽影像（fork 自 LeiBox velocity-drag 的惯性 ghost），null 表示未在拖拽 */
+  const [dragGhost, setDragGhost] = useState<DragGhostSpec | null>(null);
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const openTaskEditor = useAppStore((state) => state.openTaskEditor);
   const updateTask = useAppStore((state) => state.updateTask);
@@ -214,17 +220,29 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
     event.dataTransfer.setData('text/plain', task.id);
     event.dataTransfer.effectAllowed = 'move';
     setDraggingId(task.id);
+
+    // 隐藏浏览器默认的拖拽快照，改用 VelocityDragGhost 按指针速度绘制惯性影像
+    hideNativeDragImage(event);
+    const rect = event.currentTarget.getBoundingClientRect();
+    setDragGhost({
+      title: task.title,
+      time: task.time,
+      width: Math.min(Math.max(rect.width, 96), 220),
+      height: Math.min(Math.max(rect.height, 40), 96),
+    });
   };
 
   const handleDragEnd = () => {
     setDraggingId(null);
     setDropTarget(null);
+    setDragGhost(null);
   };
 
   const handleMonthDrop = (event: React.DragEvent, dateKey: string) => {
     event.preventDefault();
     const taskId = event.dataTransfer.getData('text/plain');
     setDropTarget(null);
+    setDragGhost(null);
     if (taskId) void moveTask(taskId, { date: dateKey });
   };
 
@@ -232,6 +250,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
     event.preventDefault();
     const taskId = event.dataTransfer.getData('text/plain');
     setDropTarget(null);
+    setDragGhost(null);
     if (!taskId) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const offsetY = event.clientY - rect.top;
@@ -243,6 +262,8 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
 
   return (
     <div className="flex h-full animate-in fade-in slide-in-from-right-4 duration-700">
+      {/* 拖拽惯性影像：固定在视口上跟随指针，不受容器滚动影响 */}
+      <VelocityDragGhost spec={dragGhost} />
       <div className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8 overflow-y-auto scrollbar-hide">
         <header className="flex flex-wrap justify-between items-center gap-4 mb-8">
           <div className="flex items-center gap-4">
@@ -305,7 +326,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
                 onClick={() => setViewMode('month')}
                 className={`flex items-center gap-1 px-3 py-2 text-xs font-bold transition-colors ${
                   viewMode === 'month'
-                    ? 'bg-[var(--accent)] text-white'
+                    ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--accent)]'
                 }`}
               >
@@ -318,7 +339,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
                 onClick={() => setViewMode('week')}
                 className={`flex items-center gap-1 px-3 py-2 text-xs font-bold transition-colors ${
                   viewMode === 'week'
-                    ? 'bg-[var(--accent)] text-white'
+                    ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--accent)]'
                 }`}
               >
@@ -544,7 +565,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
         <button
           type="button"
           onClick={() => openTaskEditor({ defaultDate: viewMode === 'week' ? toDateKey(weekStart) : today })}
-          className="mt-8 bg-[var(--accent)] hover:brightness-110 text-white font-bold py-3 px-8 rounded-2xl flex items-center gap-2 transition-all shadow-lg shadow-blue-200"
+          className="mt-8 bg-[var(--accent)] hover:brightness-110 text-[var(--on-accent)] font-bold py-3 px-8 rounded-2xl flex items-center gap-2 transition-all shadow-lg shadow-blue-200"
         >
           <Plus size={18} />
           <span>新建任务</span>
@@ -563,7 +584,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
 
         <div className="bg-[var(--surface-strong)] p-5 rounded-3xl border border-[var(--line)] shadow-sm relative overflow-hidden group">
           <div className="flex gap-3 relative z-10">
-            <div className="shrink-0 w-8 h-8 bg-[var(--accent)] rounded-full flex items-center justify-center text-white">
+            <div className="shrink-0 w-8 h-8 bg-[var(--accent)] rounded-full flex items-center justify-center text-[var(--on-accent)]">
               <Info size={16} />
             </div>
             <p className="text-[11px] text-[var(--ink-body)] leading-relaxed italic">
@@ -672,7 +693,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-bold text-white shadow-xl animate-in slide-in-from-bottom-2 ${
+          className={`fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-bold text-[var(--on-accent)] shadow-xl animate-in slide-in-from-bottom-2 ${
             toast.kind === 'error' ? 'bg-rose-500' : 'bg-emerald-500'
           }`}
         >
@@ -875,7 +896,7 @@ function TodoItem({
       <div
         className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all shrink-0 ${
           checked
-            ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+            ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--on-accent)]'
             : 'border-[var(--line)] group-hover:border-[var(--accent)]'
         }`}
       >

@@ -205,7 +205,7 @@ export default function AccountSection() {
               type="button"
               onClick={() => void handleSendCode()}
               disabled={verifyBusy}
-              className="flex items-center gap-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-4 py-2 rounded-xl transition-colors disabled:opacity-50"
+              className="flex items-center gap-1.5 text-xs font-bold text-[var(--on-accent)] bg-emerald-600 hover:bg-emerald-700 px-4 py-2 rounded-xl transition-colors disabled:opacity-50"
             >
               {verifyBusy && !verifySent && <Loader2 size={13} className="animate-spin" />}
               {verifySent ? '重新发送验证码' : '发送验证码'}
@@ -229,7 +229,7 @@ export default function AccountSection() {
               <button
                 type="submit"
                 disabled={verifyBusy || code.length !== 6}
-                className="bg-blue-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                className="bg-blue-600 text-[var(--on-accent)] text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-1.5"
               >
                 {verifyBusy && <Loader2 size={13} className="animate-spin" />}
                 确认验证
@@ -296,7 +296,7 @@ export default function AccountSection() {
             <button
               type="submit"
               disabled={passwordBusy || !currentPassword || !newPassword}
-              className="bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-1.5"
+              className="bg-blue-600 text-[var(--on-accent)] text-xs font-bold px-4 py-2 rounded-xl hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-1.5"
             >
               {passwordBusy && <Loader2 size={13} className="animate-spin" />}
               {passwordBusy ? '保存中…' : '保存新密码'}

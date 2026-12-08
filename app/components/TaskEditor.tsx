@@ -475,7 +475,7 @@ function TaskEditorForm({ task, defaultDate }: { task?: TaskData; defaultDate: s
               type="button"
               onClick={() => void handleSave()}
               disabled={saving}
-              className="px-6 py-2.5 rounded-xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-50"
+              className="px-6 py-2.5 rounded-xl text-sm font-bold text-[var(--on-accent)] bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-50"
             >
               {saving ? '保存中…' : '保存'}
             </button>

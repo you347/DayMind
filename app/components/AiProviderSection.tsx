@@ -480,7 +480,7 @@ export default function AiProviderSection() {
               onClick={() => void handleSubmit()}
               disabled={saving}
               aria-label={editingId ? '保存模型配置' : '创建模型配置'}
-              className="flex items-center justify-center gap-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 rounded-xl transition-colors"
+              className="flex items-center justify-center gap-1.5 text-xs font-bold text-[var(--on-accent)] bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 rounded-xl transition-colors"
             >
               {saving ? '保存中…' : editingId ? '保存修改' : '添加配置'}
             </button>
