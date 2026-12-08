@@ -171,7 +171,7 @@ export default function AppShell() {
             <button
               type="button"
               onClick={() => openTaskEditor()}
-              className="flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 py-2 text-xs font-bold text-white shadow-sm transition-[box-shadow,transform,opacity] duration-200 hover:opacity-90 hover:shadow-md active:scale-[0.97]"
+              className="flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)] shadow-sm transition-[box-shadow,transform,opacity] duration-200 hover:opacity-90 hover:shadow-md active:scale-[0.97]"
             >
               <Plus size={16} />
               <span className="hidden sm:inline">新建任务</span>

@@ -207,7 +207,7 @@ export default function JournalView() {
             type="button"
             onClick={() => void goToDate(todayKey())}
             disabled={busy || isToday}
-            className="ml-1 text-xs font-bold px-4 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:bg-slate-200 disabled:text-slate-400"
+            className="ml-1 text-xs font-bold px-4 py-2 rounded-xl bg-blue-600 text-[var(--on-accent)] hover:bg-blue-700 transition-colors disabled:bg-slate-200 disabled:text-slate-400"
           >
             今天
           </button>
@@ -259,7 +259,7 @@ export default function JournalView() {
                   disabled={loading}
                   className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all active:scale-95 disabled:opacity-50 ${
                     active
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                      ? 'bg-blue-600 text-[var(--on-accent)] border-blue-600 shadow-sm'
                       : 'bg-slate-50 text-slate-500 border-slate-100 hover:bg-white hover:border-blue-200'
                   }`}
                 >
@@ -299,7 +299,7 @@ export default function JournalView() {
             type="button"
             onClick={handleSave}
             disabled={busy}
-            className="flex items-center gap-1.5 bg-blue-600 text-white text-xs font-bold px-5 py-2.5 rounded-xl hover:bg-blue-700 transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 bg-blue-600 text-[var(--on-accent)] text-xs font-bold px-5 py-2.5 rounded-xl hover:bg-blue-700 transition-colors disabled:opacity-50"
           >
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
             {saving ? '保存中…' : '保存日记'}

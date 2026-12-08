@@ -60,7 +60,7 @@ export default function InboxForm({ token }: { token: string }) {
     <div className="min-h-screen w-full flex items-center justify-center p-4 bg-[var(--app-bg)] font-sans text-slate-800">
       <div className="w-full max-w-md">
         <div className="flex items-center gap-3 mb-6 px-2">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-500 to-indigo-500 text-white flex items-center justify-center shadow-md">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-500 to-indigo-500 text-[var(--on-accent)] flex items-center justify-center shadow-md">
             <Sparkles size={20} />
           </div>
           <div>
@@ -141,7 +141,7 @@ export default function InboxForm({ token }: { token: string }) {
                 <button
                   type="submit"
                   disabled={busy || !title.trim()}
-                  className="w-full bg-blue-600 text-white py-3.5 rounded-2xl text-base font-bold flex items-center justify-center gap-2 hover:bg-blue-700 active:scale-[0.99] transition-[background-color,transform] disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full bg-blue-600 text-[var(--on-accent)] py-3.5 rounded-2xl text-base font-bold flex items-center justify-center gap-2 hover:bg-blue-700 active:scale-[0.99] transition-[background-color,transform] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {busy ? <Loader2 size={18} className="animate-spin" /> : null}
                   {busy ? '正在保存…' : '存到 DayMind'}

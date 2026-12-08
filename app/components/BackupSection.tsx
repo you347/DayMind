@@ -135,7 +135,7 @@ export default function BackupSection() {
             }}
             className={`text-xs font-bold px-3 py-2 rounded-xl border transition-colors ${
               mode === value
-                ? 'bg-indigo-600 text-white border-indigo-600'
+                ? 'bg-indigo-600 text-[var(--on-accent)] border-indigo-600'
                 : 'bg-white/70 text-slate-600 border-slate-200 hover:border-indigo-300'
             }`}
           >
@@ -164,7 +164,7 @@ export default function BackupSection() {
           type="button"
           onClick={() => void handleImport()}
           disabled={!file || importing || (mode === 'replace' && !confirmReplace)}
-          className="bg-indigo-600 text-white text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-indigo-700 transition-colors disabled:opacity-50"
+          className="bg-indigo-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-indigo-700 transition-colors disabled:opacity-50"
         >
           {importing ? '导入中…' : '开始导入'}
         </button>

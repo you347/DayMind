@@ -18,6 +18,10 @@ export { NAV_ITEMS };
 export default function Sidebar() {
   const activeView = useAppStore((state) => state.activeView);
   const setActiveView = useAppStore((state) => state.setActiveView);
+  const activeIndex = Math.max(
+    0,
+    NAV_ITEMS.findIndex((item) => item.view === activeView),
+  );
 
   return (
     <aside className="hidden md:flex w-[260px] h-full flex-col shrink-0 z-10">
@@ -36,7 +40,17 @@ export default function Sidebar() {
           </p>
         </div>
 
-        <nav className="flex-1 space-y-1.5" aria-label="主导航">
+        {/*
+          玻璃滑动选中块（fork 自 LeiBox glass-tab-menu 的滑动选中）。
+          导航项等高 + 统一 gap，选中块偏移量由 --dm-nav-index 纯算术得出，
+          无需布局测量；滑块是装饰元素，不拦截点击。
+        */}
+        <nav
+          className="dm-nav relative flex flex-1 flex-col gap-[var(--dm-nav-gap)]"
+          aria-label="主导航"
+          style={{ '--dm-nav-index': activeIndex } as React.CSSProperties}
+        >
+          <span className="dm-nav-glass" aria-hidden="true" />
           {NAV_ITEMS.map((item) => {
             const active = activeView === item.view;
             return (
@@ -45,10 +59,10 @@ export default function Sidebar() {
                 key={item.view}
                 onClick={() => setActiveView(item.view)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex w-full items-center gap-3.5 rounded-[20px] px-4 py-3 text-left transition-all duration-200 ${
+                className={`relative z-10 flex h-[var(--dm-nav-item-h)] w-full items-center gap-3.5 rounded-[20px] px-4 text-left transition-colors duration-200 ${
                   active
-                    ? 'bg-[var(--accent-soft)] font-bold text-[var(--accent)] shadow-sm'
-                    : 'text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-[var(--ink-body)]'
+                    ? 'font-bold text-[var(--accent)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-body)]'
                 }`}
               >
                 {item.icon}

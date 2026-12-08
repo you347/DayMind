@@ -542,7 +542,7 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
             transform: desktop ? 'translateX(-50%)' : `translateX(calc(-50% + ${offsetX}px))`,
             transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
           }}
-          className={`pointer-events-auto absolute left-1/2 ${desktop ? 'top-3' : 'top-2'} flex origin-top flex-col overflow-hidden bg-[#0A0C10] text-white outline-none select-none ${
+          className={`dm-dark-surface pointer-events-auto absolute left-1/2 ${desktop ? 'top-3' : 'top-2'} flex origin-top flex-col overflow-hidden bg-[#0A0C10] text-white outline-none select-none ${
             desktop
               ? ''
               : 'transition-[width,height,border-radius,box-shadow] duration-[420ms] motion-reduce:transition-none'
@@ -759,7 +759,7 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
                 <div className="mx-5 mb-2 flex items-start gap-2 rounded-xl border border-amber-300/20 bg-amber-300/10 px-3 py-2">
                   <BellRing size={14} className="mt-0.5 shrink-0 text-amber-300" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[11px] font-bold text-amber-100">{notification.title}</p>
+                    <p className="truncate text-[11px] font-bold text-[#FDE68A]">{notification.title}</p>
                     <p className="mt-0.5 line-clamp-2 text-[10px] leading-relaxed text-white/65">
                       {notification.body}
                     </p>

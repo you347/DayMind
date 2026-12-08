@@ -158,7 +158,7 @@ export default function ApiKeySection() {
           type="button"
           onClick={() => void handleCreate()}
           disabled={creating || !name.trim() || active.length >= 5}
-          className="flex items-center justify-center gap-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-4 py-2.5 rounded-xl transition-colors"
+          className="flex items-center justify-center gap-1.5 text-xs font-bold text-[var(--on-accent)] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-4 py-2.5 rounded-xl transition-colors"
         >
           <Plus size={14} /> {creating ? '创建中…' : '创建 Key'}
         </button>

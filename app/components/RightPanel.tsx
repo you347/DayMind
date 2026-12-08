@@ -204,7 +204,7 @@ export default function RightPanel() {
             <button
               type="button"
               onClick={() => toggleTask(selectedTask.id)}
-              className="w-full bg-blue-600 text-white py-4 rounded-[20px] font-bold shadow-lg flex items-center justify-center gap-2"
+              className="w-full bg-blue-600 text-[var(--on-accent)] py-4 rounded-[20px] font-bold shadow-lg flex items-center justify-center gap-2"
             >
               <CheckCircle2 size={18} />
               {selectedTask.completed ? '标记为未完成' : '完成任务'}

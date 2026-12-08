@@ -187,7 +187,7 @@ export default function ReminderWatcher() {
           type="button"
           onClick={handleSnooze}
           aria-label={`5 分钟后再次提醒「${toast.title}」`}
-          className="flex items-center gap-1 text-[11px] font-bold text-blue-200 hover:text-white px-2 py-1 rounded-full hover:bg-white/10 transition-colors shrink-0"
+          className="flex items-center gap-1 text-[11px] font-bold text-blue-300 hover:text-white px-2 py-1 rounded-full hover:bg-white/10 transition-colors shrink-0"
         >
           <Clock size={12} />
           5 分钟后

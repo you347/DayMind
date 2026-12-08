@@ -108,7 +108,7 @@ export default function NotificationCenter({ onClose }: { onClose: () => void })
         onClick={onClose}
         className="absolute inset-0 cursor-default bg-black/35 backdrop-blur-sm"
       />
-      <div className="relative flex h-full w-full max-w-sm flex-col border-white/10 bg-[#0A0C10] text-white shadow-2xl md:m-3 md:h-auto md:max-h-[min(80vh,640px)] md:rounded-2xl md:border">
+      <div className="dm-dark-surface relative flex h-full w-full max-w-sm flex-col border-white/10 bg-[#0A0C10] text-white shadow-2xl md:m-3 md:h-auto md:max-h-[min(80vh,640px)] md:rounded-2xl md:border">
         <div className="flex items-center justify-between gap-2 border-b border-white/10 px-5 pt-4 pb-3">
           <div className="flex items-center gap-2">
             <Bell size={16} className="text-white/70" />

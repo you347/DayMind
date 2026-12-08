@@ -1,10 +1,11 @@
 'use client';
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   Briefcase,
   CheckCircle2,
+  ChevronDown,
   Coffee,
   Pencil,
   Repeat,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { TaskData } from '../types';
 import { REPEAT_LABEL } from '../../lib/repeat';
+import StackedTaskMeta from './leibox/StackedTaskMeta';
 
 const ICONS: Record<string, React.ReactNode> = {
   Briefcase: <Briefcase size={18} />,
@@ -22,14 +24,8 @@ const ICONS: Record<string, React.ReactNode> = {
 
 const COLOR_MAP: Record<TaskData['color'], string> = {
   blue: 'bg-[var(--accent-soft)] text-[var(--accent)]',
-  purple: 'bg-[#F5F3FF] text-[#8B5CF6]',
+  purple: 'bg-[var(--purple-soft)] text-[var(--purple)]',
   slate: 'bg-slate-100 text-slate-500',
-};
-
-const PRIORITY_MAP: Record<NonNullable<TaskData['priority']>, string> = {
-  high: 'bg-rose-50 text-rose-500',
-  medium: 'bg-amber-50 text-amber-500',
-  low: 'bg-slate-50 text-slate-400',
 };
 
 interface ScheduleCardProps {
@@ -54,6 +50,16 @@ export default function ScheduleCard({
   onToggle,
   conflict = false,
 }: ScheduleCardProps) {
+  /**
+   * 触屏专用：没有 hover，用单击切换标签展开。
+   * null = 未手动切换（跟随 hover/focus），true/false = 用户显式指定。
+   */
+  const [metaOverride, setMetaOverride] = useState<boolean | null>(null);
+  const metaState = metaOverride === null ? 'auto' : metaOverride ? 'open' : 'closed';
+  const hasCollapsibleTags =
+    (task.repeatRule != null && task.repeatRule !== 'none') ||
+    (task.subtasks?.length ?? 0) > 0;
+
   return (
     <div
       style={{
@@ -72,7 +78,7 @@ export default function ScheduleCard({
         onClick={onToggle}
         className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center transition-[transform,background-color,box-shadow] duration-200 active:scale-95 ${
           task.completed
-            ? 'bg-green-500 text-white shadow-inner'
+            ? 'bg-green-500 text-[var(--on-accent)] shadow-inner'
             : COLOR_MAP[task.color] ?? COLOR_MAP.blue
         }`}
       >
@@ -93,38 +99,55 @@ export default function ScheduleCard({
         className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-[16px] text-left transition-transform active:scale-[0.99]"
       >
         <span className={`flex min-w-0 flex-col gap-0.5 ${task.completed ? 'opacity-40' : ''}`}>
-          <span className="flex min-w-0 items-center gap-2">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span
-              className={`truncate text-[15px] font-extrabold ${
+              className={`min-w-[5.5rem] flex-1 truncate text-[15px] font-extrabold ${
                 task.completed ? 'line-through text-slate-400' : 'text-slate-700'
               }`}
             >
               {task.title}
             </span>
-            {conflict && (
-              <span className="shrink-0 flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-500">
-                <AlertTriangle size={10} aria-hidden="true" />
-                时间冲突
-              </span>
-            )}
-            {task.priority && task.priority !== 'medium' && (
-              <span
-                className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ${PRIORITY_MAP[task.priority]}`}
-              >
-                {task.priority === 'high' ? '重点' : '轻松'}
-              </span>
-            )}
-            {task.repeatRule && task.repeatRule !== 'none' && (
-              <span className="shrink-0 flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-500">
-                <Repeat size={10} />
-                {REPEAT_LABEL[task.repeatRule]}
-              </span>
-            )}
-            {task.subtasks && task.subtasks.length > 0 && (
-              <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-500">
-                ☑ {task.subtasks.filter((item) => item.completed).length}/{task.subtasks.length}
-              </span>
-            )}
+            {/* 元数据标签叠放：默认收拢给标题让位，悬停/聚焦整行时向左展开 */}
+            <StackedTaskMeta
+              state={metaState}
+              tags={[
+                ...(task.repeatRule && task.repeatRule !== 'none'
+                  ? [
+                      {
+                        key: 'repeat',
+                        label: REPEAT_LABEL[task.repeatRule],
+                        icon: Repeat,
+                        tone: 'info' as const,
+                      },
+                    ]
+                  : []),
+                ...(task.subtasks && task.subtasks.length > 0
+                  ? [
+                      {
+                        key: 'subtasks',
+                        label: `☑ ${task.subtasks.filter((item) => item.completed).length}/${task.subtasks.length}`,
+                        tone: 'info' as const,
+                      },
+                    ]
+                  : []),
+                ...(task.priority === 'high'
+                  ? [{ key: 'priority', label: '重点', tone: 'danger' as const, pinned: true }]
+                  : task.priority === 'low'
+                    ? [{ key: 'priority', label: '轻松', tone: 'muted' as const, pinned: true }]
+                    : []),
+                ...(conflict
+                  ? [
+                      {
+                        key: 'conflict',
+                        label: '时间冲突',
+                        icon: AlertTriangle,
+                        tone: 'danger' as const,
+                        pinned: true,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </span>
           <span className="truncate text-xs leading-5 text-slate-400">
             {task.desc}
@@ -135,6 +158,24 @@ export default function ScheduleCard({
           {task.time}
         </span>
       </button>
+
+      {/* 触屏专用展开按钮：桌面端由 hover/focus 展开，这里用 CSS 隐藏 */}
+      {hasCollapsibleTags && (
+        <button
+          type="button"
+          onClick={() => setMetaOverride((value) => value !== true)}
+          aria-label={metaOverride === true ? `收起标签：${task.title}` : `展开标签：${task.title}`}
+          aria-expanded={metaOverride === true}
+          className="dm-meta-toggle shrink-0 rounded-lg p-1.5 text-slate-400 transition-colors hover:text-[var(--accent)]"
+        >
+          <ChevronDown
+            size={14}
+            aria-hidden="true"
+            className="transition-transform duration-200"
+            style={{ transform: metaOverride === true ? 'rotate(180deg)' : 'rotate(0deg)' }}
+          />
+        </button>
+      )}
 
       {onEdit && (
         <button

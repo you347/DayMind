@@ -156,7 +156,7 @@ export default function SettingsView() {
   return (
     <div className="flex-1 p-8 max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
       <header>
-        <h2 className="text-2xl font-extrabold text-[#1E3A8A]">系统设置</h2>
+        <h2 className="text-2xl font-extrabold text-[var(--ink-strong)]">系统设置</h2>
         <p className="text-slate-500 text-sm mt-1">管理你的偏好与 AI 交互风格</p>
         <p className="text-xs text-slate-400 mt-1">所有修改会自动保存到本机数据库，刷新后依然生效。</p>
       </header>
@@ -188,7 +188,7 @@ export default function SettingsView() {
 
       <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[32px] p-6 flex flex-col sm:flex-row sm:items-center gap-5 sm:justify-between">
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-blue-500 to-indigo-500 flex items-center justify-center text-white text-xl font-bold border-4 border-white shadow-md">
+          <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-blue-500 to-indigo-500 flex items-center justify-center text-[var(--on-accent)] text-xl font-bold border-4 border-white shadow-md">
             {initial}
           </div>
           <div className="min-w-0">
@@ -256,7 +256,7 @@ export default function SettingsView() {
               type="button"
               onClick={handleUseCurrentLocation}
               disabled={geoState === 'locating'}
-              className="bg-blue-600 text-white text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
+              className="bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
             >
               {geoState === 'locating' ? '定位中…' : '使用当前位置'}
             </button>
@@ -373,7 +373,7 @@ export default function SettingsView() {
             <button
               type="button"
               onClick={() => void requestNotificationPermission()}
-              className="shrink-0 bg-blue-600 text-white text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors"
+              className="shrink-0 bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors"
             >
               开启通知
             </button>
@@ -454,7 +454,7 @@ export default function SettingsView() {
           type="button"
           onClick={() => void handleExport()}
           disabled={exporting}
-          className="shrink-0 bg-blue-600 text-white text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
+          className="shrink-0 bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
         >
           {exporting ? '导出中…' : '导出全部数据'}
         </button>
@@ -480,7 +480,7 @@ export default function SettingsView() {
           <button
             type="button"
             onClick={() => void handleInstall()}
-            className="shrink-0 bg-blue-600 text-white text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors"
+            className="shrink-0 bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors"
           >
             安装
           </button>

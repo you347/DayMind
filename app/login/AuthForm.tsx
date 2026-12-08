@@ -211,7 +211,7 @@ export default function AuthForm() {
     <div className="min-h-screen w-full flex items-center justify-center p-4 bg-[var(--app-bg)] font-sans text-slate-800">
       <div className="w-full max-w-md">
         <div className="flex items-center gap-3 mb-8 px-2">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-500 to-indigo-500 text-white flex items-center justify-center shadow-md">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-500 to-indigo-500 text-[var(--on-accent)] flex items-center justify-center shadow-md">
             <Sparkles size={20} />
           </div>
           <div>
@@ -479,7 +479,7 @@ export default function AuthForm() {
               <button
                 type="submit"
                 disabled={submitDisabled}
-                className="w-full bg-blue-600 text-white py-3 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-blue-700 active:scale-[0.99] transition-[background-color,transform] disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full bg-blue-600 text-[var(--on-accent)] py-3 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-blue-700 active:scale-[0.99] transition-[background-color,transform] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {busy && <Loader2 size={16} className="animate-spin" />}
                 {submitLabel}

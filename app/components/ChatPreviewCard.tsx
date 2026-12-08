@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Loader2, ShieldAlert, X } from 'lucide-react';
+import { Check, ShieldAlert, X } from 'lucide-react';
+import { ThinkingOrb } from 'thinking-orbs';
 import type { ChatPending, ChatPendingOp } from '../types';
 
 interface ChatPreviewCardProps {
@@ -139,10 +140,10 @@ export default function ChatPreviewCard({
           onClick={onConfirm}
           disabled={busy || expired}
           aria-label="确认执行 AI 改动"
-          className="flex items-center gap-1.5 bg-blue-600 text-white text-[13px] font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 active:scale-[0.98] transition-[background-color,transform] duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex items-center gap-1.5 bg-blue-600 text-[var(--on-accent)] text-[13px] font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 active:scale-[0.98] transition-[background-color,transform] duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {busy ? (
-            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+            <ThinkingOrb state="solving" size={20} aria-hidden="true" />
           ) : (
             <Check size={14} aria-hidden="true" />
           )}
