@@ -417,6 +417,23 @@ export function deleteTask(id: string): Promise<{ id: string }> {
   return requestJson<{ id: string }>(`/api/tasks/${id}`, { method: 'DELETE' });
 }
 
+export interface RestoreDeletedResult {
+  tasks: TaskData[];
+  restored: number;
+  skipped: number;
+  expired: number;
+  missing: number;
+}
+
+/** 撤销 AI 删除：token 来自 /api/chat 返回的 deletedTasks */
+export function restoreDeletedTasks(tokens: string[]): Promise<RestoreDeletedResult> {
+  return requestJson<RestoreDeletedResult>('/api/tasks/restore', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tokens }),
+  });
+}
+
 type PreferencePatch = Partial<Preferences> & { energy?: number; mood?: Mood };
 
 export function patchPreferences(patch: PreferencePatch): Promise<PreferencePatch> {

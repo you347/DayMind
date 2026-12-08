@@ -369,6 +369,41 @@ export const taskUpdateSchema = taskFieldsSchema.partial().extend({
   repeatRule: repeatRuleSchema.optional(),
 });
 
+/** POST /api/tasks/restore：撤销 AI 删除时携带的快照 token */
+export const restoreTasksSchema = z.object({
+  tokens: z.array(z.string().trim().min(1).max(64)).min(1).max(10),
+});
+
+/** TaskDeletion.snapshot 的结构；只由服务端写入，恢复前仍做一次校验 */
+export const taskDeletionSnapshotSchema = z.object({
+  id: z.string().min(1).max(64),
+  date: dateKeySchema,
+  time: timeKeySchema,
+  title: z.string().max(80),
+  desc: z.string().max(300),
+  color: taskColorSchema,
+  icon: z.string().max(30),
+  duration: z.string().max(40).nullable(),
+  location: z.string().max(60).nullable(),
+  completed: z.boolean(),
+  priority: taskPrioritySchema,
+  estimatedMinutes: z.number().int().min(5).max(720).nullable(),
+  reminderAt: z.string().max(32).nullable(),
+  source: z.string().max(16),
+  repeatRule: repeatRuleSchema,
+  createdAt: z.string().datetime(),
+  subtasks: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        title: z.string().max(200),
+        completed: z.boolean(),
+        position: z.number().int(),
+      }),
+    )
+    .max(50),
+});
+
 /** PATCH /api/preferences 允许的字段 */
 export const preferenceUpdateSchema = z
   .object({
