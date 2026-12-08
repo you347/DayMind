@@ -47,17 +47,15 @@ DayMind 是 Next.js Web 应用，没有 Electron 窗口层，因此不涉及 `Br
 4. **点击外部收起**：`document.pointerdown` 判断是否在岛内。
 5. **层级记忆**：收起后再次点击，直接回到上次的 `expanded` 或 `panel`。
 6. **到点高亮**：`reminderAt` 落在「到点前 1 分钟 ~ 到点后 2 分钟」时，idle 文案变成「⏰ 任务 到点了」并显示脉冲点。
-6. **专注联动**：专注进行中 idle 每秒刷新剩余时间，面板可一键结束。
+7. **专注联动**：专注进行中 idle 每秒刷新剩余时间，面板可一键结束。
 
-## 5. 与规格的三处有意偏差
+## 5. 与规格的 5 处有意偏差
 
 | 规格 | 本实现 | 原因 |
 | --- | --- | --- |
 | 背景 `rgba(0,0,0,0.82)` | 实色 `#0A0C10` | 规格面向桌面壁纸；浮在信息密集的 Web 应用上，透明会让底层按钮/文字透上来 |
 | 点击依赖 `onClick` | 未拖动的 `pointerup` 视为点击 | `setPointerCapture` 后 click 命中目标不稳定；同时要取消待触发的 hover 定时器，否则展开后会被降回 hover |
 | 只允许 4 个状态 | 仍是 4 个状态，「到点」用内容高亮而非新增状态 | 避免状态表与窗口尺寸逻辑分叉 |
-| `expanded`/`panel` 鼠标离开 320ms 收起 | 只有 `hover` 随离开回落，`expanded`/`panel` 由 `Esc`、点击外部或「收起」结束 | 规格面向演示；实际输入任务时鼠标移开就会闪回收起态，体验很差 |
-| 收起后重新点击从 `hover` 开始 | 记住上次打开层级，直接回到 `expanded`/`panel` | 避免「一收起就回到最初状态」的割裂感 |
 | `expanded`/`panel` 鼠标离开 320ms 收起 | 只有 `hover` 随离开回落，`expanded`/`panel` 由 `Esc`、点击外部或「收起」结束 | 规格面向演示；实际输入任务时鼠标移开就会闪回收起态，体验很差 |
 | 收起后重新点击从 `hover` 开始 | 记住上次打开层级，直接回到 `expanded`/`panel` | 避免「一收起就回到最初状态」的割裂感 |
 
@@ -81,6 +79,7 @@ DayMind 是 Next.js Web 应用，没有 Electron 窗口层，因此不涉及 `Br
 | 锚点 | `anchorCenterX/anchorTopY` 只在创建、拖拽结束、显示器变化时重算 |
 | IPC | `island:resize/passthrough/drag/drag-end/open-app` + `island:state-changed` |
 | 登录 | 壳内主窗与岛共用 `persist:daymind` 分区；未登录时岛自动关闭穿透以便点「登录」 |
+| 安全边界 | `DAYMIND_URL` 只允许本机 http(s) 地址；岛窗口 `sandbox: true`；同源之外的导航与新窗口一律拦截；权限只放行通知与剪贴板写入 |
 
 自检：`DAYMIND_SMOKE_TOKEN=$(node scripts/dev-session.mjs) npm --prefix desktop run smoke`
 会依次切四态并输出 `.smoke-*.png` 与 `alwaysOnTop/visible` 断言。

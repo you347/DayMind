@@ -14,12 +14,70 @@ const { startEmbeddedServer } = require('./server');
  */
 
 /** 开发时连本机 dev server；安装包内由内嵌服务动态分配端口后覆盖 */
-let BASE_URL = (process.env.DAYMIND_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
+const DEFAULT_URL = 'http://127.0.0.1:3000';
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+/**
+ * 只允许本机 http(s) 地址：DAYMIND_URL 是壳唯一的远程内容来源，
+ * 一旦指向外部站点，preload 暴露的岛 IPC 就会跟着落到那个源上。
+ */
+function resolveBaseUrl(raw) {
+  if (!raw) return DEFAULT_URL;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('protocol');
+    if (!LOOPBACK_HOSTS.has(url.hostname)) throw new Error('host');
+    return url.origin;
+  } catch {
+    console.warn(`[security] DAYMIND_URL 仅允许本机 http(s) 地址，已回退到 ${DEFAULT_URL}`);
+    return DEFAULT_URL;
+  }
+}
+
+let BASE_URL = resolveBaseUrl(process.env.DAYMIND_URL);
 let embeddedServer = null;
 const PARTITION = 'persist:daymind';
 /** 窗口比内容大出来的边距（每边） */
 const PAD = 12;
 const IS_SMOKE = process.argv.includes('--smoke');
+
+function isSameOrigin(target) {
+  try {
+    return new URL(target).origin === BASE_URL;
+  } catch {
+    return false;
+  }
+}
+
+/** 拦截一切离开 DayMind 同源的导航与新窗口，避免 IPC 暴露面跟着页面漂走 */
+function hardenWindow(win, label) {
+  const block = (event, url) => {
+    if (isSameOrigin(url)) return;
+    event.preventDefault();
+    console.warn(`[security] ${label} 已拦截外部导航：${url}`);
+  };
+  win.webContents.on('will-navigate', block);
+  win.webContents.on('will-redirect', block);
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    console.warn(`[security] ${label} 已拦截新窗口：${url}`);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-attach-webview', (event) => event.preventDefault());
+}
+
+/** 只放行提醒通知与剪贴板写入，其余权限（摄像头/麦克风/定位等）一律拒绝 */
+function hardenSession() {
+  const allowed = new Set(['notifications', 'clipboard-sanitized-write']);
+  const ses = session.fromPartition(PARTITION);
+  const granted = (permission, origin) => allowed.has(permission) && isSameOrigin(origin);
+
+  ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    callback(granted(permission, details?.requestingUrl ?? webContents.getURL()));
+  });
+  ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin) =>
+    granted(permission, requestingOrigin),
+  );
+}
 
 const STATE_TABLE = {
   idle: { width: 260, height: 42, passthrough: true },
@@ -87,13 +145,16 @@ function createIslandWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
       backgroundThrottling: false,
       partition: PARTITION,
     },
   });
 
+  // 先登记到全局，保证页面首帧发起的 resize IPC 能通过来源校验
+  islandWin = win;
+  hardenWindow(win, '灵动岛');
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setIgnoreMouseEvents(true, { forward: true });
   win.setMenu(null);
@@ -128,6 +189,7 @@ function openAppWindow() {
       sandbox: true,
     },
   });
+  hardenWindow(appWin, '主窗口');
   appWin.loadURL(BASE_URL);
   appWin.on('closed', () => {
     appWin = null;
@@ -168,8 +230,26 @@ function createTray() {
   }
 }
 
+/**
+ * 只接受灵动岛窗口、且页面仍在 DayMind 同源的 IPC 调用。
+ * 防止同一分区里的其它渲染进程、或岛页面被导航到外部后继续借用岛能力。
+ */
+function isTrustedIslandSender(event, channel) {
+  const frameUrl = event.senderFrame?.url ?? '';
+  const trusted =
+    islandWin !== null &&
+    !islandWin.isDestroyed() &&
+    event.sender === islandWin.webContents &&
+    isSameOrigin(frameUrl);
+  if (!trusted) {
+    console.warn(`[security] 拒绝非灵动岛来源的 IPC：${channel}（${frameUrl || 'unknown'}）`);
+  }
+  return trusted;
+}
+
 function registerIpc() {
   ipcMain.handle('island:resize', (event, payload) => {
+    if (!isTrustedIslandSender(event, 'island:resize')) return null;
     const win = BrowserWindow.fromWebContents(event.sender);
     const state = payload && typeof payload.state === 'string' ? payload.state : 'idle';
     const bounds = applyState(win, state);
@@ -177,6 +257,7 @@ function registerIpc() {
   });
 
   ipcMain.on('island:passthrough', (event, enabled) => {
+    if (!isTrustedIslandSender(event, 'island:passthrough')) return;
     const win = BrowserWindow.fromWebContents(event.sender);
     if (win && !win.isDestroyed()) {
       win.setIgnoreMouseEvents(Boolean(enabled), { forward: true });
@@ -184,6 +265,7 @@ function registerIpc() {
   });
 
   ipcMain.on('island:drag', (event, payload) => {
+    if (!isTrustedIslandSender(event, 'island:drag')) return;
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win || win.isDestroyed()) return;
     const dx = Number(payload?.dx) || 0;
@@ -193,6 +275,7 @@ function registerIpc() {
   });
 
   ipcMain.on('island:drag-end', (event) => {
+    if (!isTrustedIslandSender(event, 'island:drag-end')) return;
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win || win.isDestroyed()) return;
     const bounds = win.getBounds();
@@ -202,7 +285,10 @@ function registerIpc() {
     targetDisplayId = display.id;
   });
 
-  ipcMain.on('island:open-app', () => openAppWindow());
+  ipcMain.on('island:open-app', (event) => {
+    if (!isTrustedIslandSender(event, 'island:open-app')) return;
+    openAppWindow();
+  });
 }
 
 function watchDisplays() {
@@ -284,6 +370,7 @@ if (!app.requestSingleInstanceLock()) {
     }
 
     registerIpc();
+    hardenSession();
     watchDisplays();
     islandWin = createIslandWindow();
     if (!IS_SMOKE) createTray();

@@ -4,7 +4,7 @@
 
 - 本文记录 DayMind 截至 **2026-12-02** 的已完成阶段、当前基线与后续方向。
 - 依据：当前工作区代码、`prisma/migrations`、`package.json`、`next.config.ts`、CI 配置与 `git log`。
-- 需要说明的是，仓库 `git log` 目前只有两个提交（脚手架、早期 API 接入），P2 之后的功能主要存在于工作区文件中，尚未形成提交历史。因此阶段划分以迁移目录和代码现状为准，提交记录只作参考。
+- 仓库已有 27 个提交（截至 2026-11-29），覆盖脚手架、账号体系、智能体接入、灵动岛与桌面壳；阶段划分仍以迁移目录和代码现状为准。
 - 本文只做规划，不代表已排期；未完成项需要在动手前单独确认范围与验收标准。
 
 ## 阶段总览
@@ -21,6 +21,8 @@
 | P4-A | 重复任务与提醒增强 | 已完成 | 迁移 `20261116183000_add_repeat_rule_and_reminder_sound` |
 | P4-B | 天气感知与规划增强 | 已完成 | `lib/weather.ts`、`/api/weather`、迁移 `20261116190000_add_preference_city` |
 | P4-C | 账号体系与多用户数据隔离 | 已完成 | `lib/auth/*`、`app/login`、迁移 `20261117193000_add_auth` |
+| P4-D | 智能体上下文、ops 操作、删除撤销与 API Key 接入 | 已完成 | `lib/chat/*`、`app/api/keys/*`、迁移 `20261119140336_add_api_keys` / `20261129130444_add_task_deletion` |
+| P4-E | 灵动岛（Web）与 Electron 桌面壳 | 已完成 | `DynamicIsland.tsx`、`app/island/*`、`desktop/*` |
 | P5 | 可靠性、部署与体验增强 | 进行中（P5-A 部分完成） | 见「后续方向」 |
 | P6 | 云端模型、日程自愈与平台入口（V3） | 已完成 | `docs/AGENT_V3_PLAN.md`、迁移 `20261125224000_add_v3_provider_journal_goal` |
 | P7 | Aurora 升级：主题、命令面板、周视图、备份导入、会话安全、通知中心、洞察增强、每日仪式、快照窗口化 | 已完成（2026-12-02） | `lib/theme.ts`、`CommandPalette.tsx`、`CalendarView` 周视图、`/api/import`、`/api/auth/sessions`、`NotificationCenter.tsx`、`lib/insights.ts`、`DailyRitualCard.tsx`、`GET /api/state` 窗口 |
@@ -155,6 +157,17 @@
 - 发送限流：验证码每账号 3 封/10 分钟，找回按邮箱 3 封/10 分钟 + IP 10 封/小时；验证码邮件昵称做 HTML 转义。
 - 数据隔离：所有查询与更新都带 `userId`，别人的资源统一返回 404；接口层过滤 + 外键约束双层兜底。
 
+### P4-D · 智能体上下文、ops 操作与删除撤销
+
+**交付**
+
+- 上下文注入：`lib/chat/context.ts` 取今天/明天/后天（含 `planDate`）的任务与今日习惯打卡状态，按日期分组并分配一次性短 ID。
+- ops 白名单：`lib/chat/ops.ts` 执行完成/重新打开/改期/删除任务、打卡、建重复任务、改偏好等指令，每条强制 `userId` 归属校验，单条失败不影响其它指令；模型漏输出偏好指令时由 `inferPreferenceOps` 确定性兜底。
+- 计划落库：`lib/chat/plan.ts` 只删除目标日期的普通任务，保留重复任务条目，删除与创建在同一事务内完成。
+- 删除撤销：`TaskDeletion` 在删除前保存任务与子任务快照，`POST /api/tasks/restore` 在 10 分钟窗口内按 token 恢复；聊天界面显示「撤销」提示条，过期记录按窗口清理。
+- 每周洞察：`lib/chat/weekly.ts` 汇总近 7 天任务完成率、专注时长、心情曲线与习惯打卡率。
+- 合并说明：`app/api/chat/route.ts` 保留本地的「执行前确认」预览机制与 `resolveAiProvider` 云端模型解析，同时把删除路径接上撤销快照写入。
+
 ### P7 · Aurora 升级
 
 **目标**：在不引入第三方 UI/主题库的前提下，把界面升级为「晨光 Aurora」视觉并补齐深色模式，同时把命令面板、周视图、备份恢复、会话安全、通知中心、洞察增强、每日仪式与快照窗口化落地。
@@ -179,8 +192,8 @@
 
 **数据与接口**
 
-- 13 个 Prisma 模型、12 个迁移（含 `User`（username/email 双唯一） / `Session`（`lastSeenAt`） / `EmailToken` / `LoginEvent` 与全表 `userId`）。
-- Route Handlers 覆盖 auth（register/login/logout/me/password/forgot/reset/verify/sessions）、state、chat、tasks、subtasks、habits、focus、mood、weather、preferences、export、import、notifications、journal、goals、calendar、inbox、AI providers、keys 与 health。
+- 19 个 Prisma 模型、18 个迁移（含 `User`（username/email 双唯一） / `Session`（`lastSeenAt`） / `EmailToken` / `LoginEvent` / `ApiKey` / `TaskDeletion` / `AiProvider` / `JournalEntry` / `Goal` / `Notification` 与全表 `userId`）。
+- Route Handlers 覆盖 auth（register/login/logout/me/password/forgot/reset/verify/sessions）、state、chat、tasks（含 restore）、subtasks、habits、focus、mood、weather、preferences、export、import、notifications、journal、goals、calendar、inbox、AI providers、keys 与 health。
 - SQLite 单库，邮箱 + 密码账号，数据按 `userId` 隔离；同一实例可注册多个独立个人账号。
 - 会话：HttpOnly cookie + 数据库令牌摘要，30 天滑动过期，改密码踢掉其它设备。
 
@@ -194,9 +207,9 @@
 
 **质量**
 
-- Vitest 单元测试 + jsdom 组件测试覆盖纯函数、schema 与关键交互（TaskEditor / AuthForm / AccountSection / ReminderWatcher 等，含 a11y 回归）。
-- Playwright E2E 覆盖注册进首页、账号+密码登录、邮箱+密码登录、邮箱验证码登录、登录失败、新建→完成→刷新、忘记密码、导出，以及登录页/首页首屏脚本体积门；跑在独立 `e2e.db` 与本地 SMTP sink 上，默认用本机 Edge（`PW_CHANNEL` 可覆盖）。
-- 两道非测试质量门：`check:errors`（错误码契约）与 `check:bundle`（gzip 体积预算）。
+- Vitest 30 个文件 / 284 个用例：单元 + jsdom 组件测试覆盖纯函数、schema 与关键交互（TaskEditor / AuthForm / AccountSection / ReminderWatcher 等，含 a11y 回归），`lib/chat/` 另有上下文、ops、计划、周统计与删除撤销的单测。
+- Playwright E2E 13 条，覆盖注册进首页、账号+密码登录、邮箱+密码登录、邮箱验证码登录、登录失败、新建→完成→刷新、忘记密码、导出、API Key 全链路、灵动岛展开收起，以及登录页/首页首屏脚本体积门；跑在独立 `e2e.db` 与本地 SMTP sink 上，默认用本机 Edge（`PW_CHANNEL` 可覆盖）。
+- 两道非测试质量门：`check:errors`（错误码契约，83 个码）与 `check:bundle`（gzip 体积预算）。
 - CI 两条 job：`ci` 执行迁移、lint、typecheck、错误码契约、测试、构建、总量体积预算；`e2e` 装 chromium 后跑浏览器用例（含首屏体积门）。
 
 ## 后续方向
@@ -276,8 +289,8 @@
 
 候选任务：
 
-1. **组件测试**：TaskEditor、HabitsView、ReminderWatcher 的关键交互。
-2. **E2E**：Playwright 覆盖「加载快照 → 新建任务 → 勾选 → 刷新后仍在 → 导出」。
+1. **组件测试**：TaskEditor、ReminderWatcher、AuthForm 已覆盖；继续补 HabitsView、灵动岛面板与设置页的关键交互。
+2. **E2E**：已覆盖注册登录、任务、导出、API Key 与灵动岛；继续补 AI ops 与周洞察的浏览器链路。
 3. **可访问性**：键盘可达性、焦点管理、对比度、`aria-live` 提醒。
 4. **错误边界**：为视图增加 error boundary，避免单个视图异常拖垮整页。
 5. **依赖升级**：建立升级节奏，优先处理 Next.js / React / Prisma 的破坏性变更。
@@ -296,7 +309,7 @@
 | 通知只有页面内入口 | 通知中心 + 已读状态 | 无 Web Push，页面关闭后不提醒 | 需要后台提醒时再评估 Service Worker Push |
 | 深色主题未全站审计 | 语义 token + Tailwind 色板覆盖 | 主要界面可读，未跑全站对比度审计 | 后续用 axe 覆盖关键路径 |
 | 旧数据只归第一个账号 | 迁移后挂 `legacy-owner` | 第二个账号从空白开始 | 注册页已提示；如需拆分需手工处理 |
-| 提交历史不完整 | 只有 2 个提交 | 难以追溯变更 | 在阶段性工作完成后形成提交与标签 |
+| 提交粒度较粗 | 27 个提交，功能多按阶段合并 | 单个功能难以独立回滚 | 后续按任务卡拆分提交并补标签 |
 | 日志实现分散 | chat 路由自带 log 实现 | 字段与 `logApi` 略有差异 | 统一走 `lib/http.ts` 的 `logApi` |
 
 ## 暂缓事项
@@ -334,8 +347,12 @@ npx prisma generate
 7. 习惯打卡、连续天数与删除级联。
 8. 设置页导出 JSON，counts 与实际数据一致。
 9. 生产构建下 Service Worker 注册成功，`/manifest.webmanifest` 与图标可访问。
+10. 设置页创建 API Key，用 Bearer 调 `/api/state` 成功；吊销后立即 401。
+11. 灵动岛展开/面板/`Esc` 回退正常；桌面壳 `npm run desktop:smoke` 四态截图正常。
 
 ## 变更记录
 
 - 2026-11-16：首次整理阶段规划，覆盖 P0–P4-B 与后续 P5 方向。
+- 2026-11-29：补齐 P4-D（智能体上下文 / ops / API Key / 删除撤销）阶段记录。
 - 2026-12-02：新增 P7「Aurora 升级」阶段，记录主题系统、命令面板、日历周视图与拖拽、备份导入、会话管理、通知中心、洞察增强、每日仪式卡与快照窗口化。
+- 2026-12-08：合并两条分叉（P4-D 与 P7 并行开发），基线对齐到 19 个模型 / 18 个迁移 / 284 个用例 / 13 条 E2E / 83 个错误码。

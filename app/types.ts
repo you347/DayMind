@@ -151,6 +151,8 @@ export interface ChatReply {
   habitsCreated: { id: string; name: string; icon: string; color: string }[];
   /** AI 操作指令执行结果；ok + failed > 0 表示动过数据，前端需要刷新 */
   opsApplied: { ok: number; failed: number };
+  /** 本轮被删除的任务；token 可在 10 分钟内调用 /api/tasks/restore 撤销 */
+  deletedTasks: { token: string; title: string }[];
   meta: { mood: Mood; energy: number } | null;
   planApplied: boolean;
   /** confirm=always 且有待执行内容时返回；此时数据尚未落库 */

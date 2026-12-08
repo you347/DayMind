@@ -79,16 +79,24 @@ DAYMIND_SMOKE_TOKEN=<token> npm run smoke
 
 截图输出在 `desktop/.smoke-*.png`。
 
+## 安全边界
+
+- `DAYMIND_URL` 只接受 `http(s)` + 本机回环主机（`127.0.0.1` / `localhost` / `::1`），其他值会回退默认并打日志；
+- 岛窗口 `sandbox: true` + `contextIsolation`，preload 只暴露 `island.*` 五个通道，不向渲染进程开放 Node；
+- 离开 DayMind 同源的导航、服务端重定向与新窗口一律拦截，webview 也被禁止；
+- 权限请求只放行 `notifications` 与 `clipboard-sanitized-write`，摄像头、麦克风、定位等一律拒绝；
+- 上述限制同样作用于壳内打开的 DayMind 主窗口。
+
 ## 环境变量
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `DAYMIND_URL` | `http://127.0.0.1:3000` | DayMind 服务地址（换端口时改这里） |
+| `DAYMIND_URL` | `http://127.0.0.1:3000` | DayMind 服务地址（换端口时改这里；仅接受本机回环地址） |
 | `DAYMIND_OPEN_APP` | 空 | 设为 `1` 时启动即打开主窗（首次登录方便） |
 | `DAYMIND_SMOKE_TOKEN` | 空 | 冒烟模式注入的会话 token |
 
 ## 已知限制
 
-- 未做托盘与开机自启（需要时再加 `Tray` 与 `app.setLoginItemSettings`）；
+- 未做开机自启（需要时再加 `app.setLoginItemSettings`）；托盘已提供「打开 DayMind / 显示隐藏岛 / 退出」；
 - 多显示器以「窗口当前所在屏」为准；拖到副屏后展开会以副屏锚点重算；
 - 主窗关闭会刷新岛，正在编辑的输入会被清空。

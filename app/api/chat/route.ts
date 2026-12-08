@@ -5,8 +5,9 @@ import { expandOccurrenceDates, REPEAT_LABEL } from '@/lib/repeat';
 import { partitionPlan } from '@/lib/plan';
 import { EnvError } from '@/lib/env';
 import { resolveAiProvider, type ResolvedProvider } from '@/lib/ai/providers';
+import { UNDO_WINDOW_MS, type DeletedTaskUndo } from '@/lib/chat/undo';
 import { recentDateKeys, todayKey, toDateKey, toTimeKey, weekdayLabel } from '@/lib/date';
-import { prisma } from '@/lib/db';
+import { prisma, TASK_WITH_SUBTASKS_INCLUDE } from '@/lib/db';
 import { MESSAGE_MEMORY_LIMIT } from '@/lib/constants';
 import { formatWeatherForPrompt, getWeatherSummary } from '@/lib/weather';
 import { ERROR_CODES, toErrorResponse } from '@/lib/errors';
@@ -776,6 +777,8 @@ interface OpsResult {
   failed: number;
   /** 每条指令的执行说明，拼进回复让用户看到「到底动了什么」 */
   notes: string[];
+  /** 本轮删除的任务凭证，前端据此提供 10 分钟撤销入口 */
+  deletedTasks?: DeletedTaskUndo[];
 }
 
 /**
@@ -967,6 +970,7 @@ function buildPreviewReply(
     plan: null,
     habitsCreated: [],
     opsApplied: { ok: 0, failed: 0 },
+    deletedTasks: [],
     meta: output.meta ?? null,
     planApplied: false,
     pending: { previewId, plan: previewPlan, ops: summary, habits, expiresAt },
@@ -1076,13 +1080,59 @@ async function applyOps(
             failNote(`找不到编号 #${op.target}`);
             break;
           }
-          const deleted = await prisma.task.deleteMany({ where: { id: ref.id, userId } });
-          if (deleted.count === 0) {
+          // 删除前留一份快照，供前端 10 分钟内调用 /api/tasks/restore 撤销
+          const snapshot = await prisma.task.findFirst({
+            where: { id: ref.id, userId },
+            include: TASK_WITH_SUBTASKS_INCLUDE,
+          });
+          if (!snapshot) {
             failNote(`找不到任务「${ref.title}」`);
             break;
           }
+          // 顺手清理该账号已过期的撤销记录，避免快照表无限增长
+          await prisma.taskDeletion
+            .deleteMany({ where: { userId, expiresAt: { lte: new Date() } } })
+            .catch(() => undefined);
+
+          const deletionPayload = {
+            id: snapshot.id,
+            date: snapshot.date,
+            time: snapshot.time,
+            title: snapshot.title,
+            desc: snapshot.desc,
+            color: snapshot.color,
+            icon: snapshot.icon,
+            duration: snapshot.duration,
+            location: snapshot.location,
+            completed: snapshot.completed,
+            priority: snapshot.priority,
+            estimatedMinutes: snapshot.estimatedMinutes,
+            reminderAt: snapshot.reminderAt,
+            source: snapshot.source,
+            repeatRule: snapshot.repeatRule,
+            createdAt: snapshot.createdAt.toISOString(),
+            subtasks: snapshot.subtasks.map((subtask) => ({
+              id: subtask.id,
+              title: subtask.title,
+              completed: subtask.completed,
+              position: subtask.position,
+            })),
+          };
+          const [deletion] = await prisma.$transaction([
+            prisma.taskDeletion.create({
+              data: {
+                userId,
+                taskId: snapshot.id,
+                title: snapshot.title,
+                snapshot: JSON.stringify(deletionPayload),
+                expiresAt: new Date(Date.now() + UNDO_WINDOW_MS),
+              },
+            }),
+            prisma.task.delete({ where: { id: snapshot.id, userId } }),
+          ]);
           result.ok += 1;
           result.notes.push(`删除任务「${ref.title}」`);
+          (result.deletedTasks ??= []).push({ token: deletion.id, title: snapshot.title });
           break;
         }
 
@@ -1334,7 +1384,7 @@ async function buildChatResult(
     await safePersist(context.log, 'persist_reply_failed', () =>
       persistAssistantMessage(context.userId, FALLBACK_INVALID_REPLY, false),
     );
-    return { reply: FALLBACK_INVALID_REPLY, plan: null, habitsCreated: [], opsApplied: { ok: 0, failed: 0 }, meta: null, planApplied: false };
+    return { reply: FALLBACK_INVALID_REPLY, plan: null, habitsCreated: [], opsApplied: { ok: 0, failed: 0 }, deletedTasks: [], meta: null, planApplied: false };
   }
 
   const validated = aiOutputSchema.safeParse(json);
@@ -1349,7 +1399,7 @@ async function buildChatResult(
     await safePersist(context.log, 'persist_reply_failed', () =>
       persistAssistantMessage(context.userId, FALLBACK_INVALID_REPLY, false),
     );
-    return { reply: FALLBACK_INVALID_REPLY, plan: null, habitsCreated: [], opsApplied: { ok: 0, failed: 0 }, meta: null, planApplied: false };
+    return { reply: FALLBACK_INVALID_REPLY, plan: null, habitsCreated: [], opsApplied: { ok: 0, failed: 0 }, deletedTasks: [], meta: null, planApplied: false };
   }
 
   const output = validated.data;
@@ -1529,6 +1579,7 @@ async function buildChatResult(
     plan,
     habitsCreated,
     opsApplied: { ok: opsResult.ok, failed: opsResult.failed },
+    deletedTasks: opsResult.deletedTasks ?? [],
     meta: output.meta ?? null,
     planApplied: Boolean(plan),
   };
