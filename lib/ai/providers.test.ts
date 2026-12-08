@@ -190,8 +190,38 @@ describe('createProvider', () => {
     expect(created.apiKeyHint).toBe('••••1234');
   });
 
-  it('isDefault=true 时事务内清掉其它默认项', async () => {
+  it('第一条配置自动成为默认，避免回落环境变量', async () => {
     db.aiProvider.count.mockResolvedValue(0);
+    db.aiProvider.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) =>
+      row(data),
+    );
+
+    const created = await createProvider('u1', input);
+
+    const written = db.aiProvider.create.mock.calls[0][0].data as Record<string, unknown>;
+    expect(written.isDefault).toBe(true);
+    expect(created.isDefault).toBe(true);
+    // 走事务路径，清掉可能残留的其它默认项
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('已有配置时新建不抢占默认', async () => {
+    db.aiProvider.count.mockResolvedValue(1);
+    db.aiProvider.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) =>
+      row(data),
+    );
+
+    const created = await createProvider('u1', input);
+
+    const written = db.aiProvider.create.mock.calls[0][0].data as Record<string, unknown>;
+    expect(written.isDefault).toBe(false);
+    expect(created.isDefault).toBe(false);
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('isDefault=true 时事务内清掉其它默认项', async () => {
+    // 用非零基数，确保走的是显式 isDefault 分支，而不是「第一条自动默认」
+    db.aiProvider.count.mockResolvedValue(2);
     db.aiProvider.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) =>
       row(data),
     );

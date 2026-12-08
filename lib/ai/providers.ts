@@ -86,6 +86,13 @@ export async function createProvider(
 
   assertProviderUrl(input.kind, input.baseUrl);
 
+  /*
+   * 第一条配置自动成为默认。
+   * 否则解析链会跳过用户刚配好的模型直接回落到环境变量，
+   * 表现是「配置测试通过、聊天却报上游不可用」——环境变量那台本地服务常常没启动。
+   */
+  const isDefault = input.isDefault === true || active === 0;
+
   const data = {
     userId,
     name: input.name,
@@ -94,7 +101,7 @@ export async function createProvider(
     // 只有真的填了 Key 才加密；空字符串表示本地 / 免鉴权服务
     apiKeyEnc: input.apiKey ? sealSecret(input.apiKey) : '',
     model: input.model,
-    isDefault: input.isDefault === true,
+    isDefault,
   };
 
   if (!data.isDefault) {
