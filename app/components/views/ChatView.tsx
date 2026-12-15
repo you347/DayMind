@@ -25,6 +25,8 @@ import {
 import type { ChatPending } from '../../types';
 import ChatPreviewCard from '../ChatPreviewCard';
 import DailyRitualCard from '../DailyRitualCard';
+import MobileGlance from '../MobileGlance';
+import { DETAIL_RAIL_MIN_WIDTH } from '../RightPanel';
 import ScheduleCard from '../ScheduleCard';
 import WeatherCard from '../WeatherCard';
 
@@ -81,7 +83,6 @@ export default function ChatView() {
   const applyMeta = useAppStore((state) => state.applyMeta);
   const setSending = useAppStore((state) => state.setSending);
 
-  const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   /** 用户是否停留在底部附近；向上翻阅历史时不再强行拉回 */
@@ -127,10 +128,18 @@ export default function ChatView() {
       );
   }, [filter, normalizedQuery, tasks, todayTasks]);
 
+  /**
+   * 贴底：对齐滚动区真正的底部（含为悬浮输入栏预留的底部留白），最后一条内容始终完整露在输入栏上方。
+   * 窗口较矮时，顶部的概览与卡片会随之滑出视野，对话区不会被挤没。
+   * 内容高度不只随消息数量变化：首屏快照、天气卡片都是异步到位的，所以把这些信号一起纳入依赖。
+   */
+  const weather = useAppStore((state) => state.weather);
+  const contentVersion = `${chatHistory.length}|${tasks.length}|${weather !== null}|${sending}|${pending ? 1 : 0}`;
   useEffect(() => {
     if (!pinnedToBottom.current) return;
-    bottomRef.current?.scrollIntoView({ block: 'end' });
-  }, [chatHistory.length, sending, pending]);
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [contentVersion]);
 
   const send = async (rawText: string, targetDate?: string, mode: ChatMode = 'plan') => {
     const text = rawText.trim();
@@ -318,28 +327,36 @@ export default function ChatView() {
    */
 
   return (
-    <div className="flex-1 h-full relative overflow-hidden flex flex-col">
-      <WeatherCard />
-      <DailyRitualCard
-        total={todayTasks.length}
-        completed={todayCompleted}
-        disabled={sending}
-        onStart={(kind) =>
-          void send(
-            kind === 'morning' ? '帮我制定今天的学习与工作计划' : '帮我复盘一下今天',
-            undefined,
-            kind === 'morning' ? 'plan' : 'review',
-          )
-        }
-      />
+    <div className="flex-1 h-full relative overflow-clip flex flex-col">
       <div
         ref={scrollRef}
         onScroll={handleScroll}
         role="log"
         aria-label="与 DayMind 的对话"
         aria-busy={sending}
-        className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 pb-40 scrollbar-hide flex flex-col gap-6"
+        className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 pb-24 md:pb-40 scrollbar-hide flex flex-col gap-6"
       >
+        {/*
+          概览、天气与晨间卡片和对话同在一个滚动区：窗口较高时它们静止在顶部，与原先一致；
+          窗口较矮时它们可以随对话向上滑走，对话区不会被这几张卡片挤没。
+          负边距抵消滚动区的内边距，卡片仍然贴齐两侧。
+        */}
+        <div className="-mx-4 sm:-mx-6 lg:-mx-10 -mt-4 sm:-mt-6 flex flex-col">
+          <MobileGlance />
+          <WeatherCard />
+          <DailyRitualCard
+            total={todayTasks.length}
+            completed={todayCompleted}
+            disabled={sending}
+            onStart={(kind) =>
+              void send(
+                kind === 'morning' ? '帮我制定今天的学习与工作计划' : '帮我复盘一下今天',
+                undefined,
+                kind === 'morning' ? 'plan' : 'review',
+              )
+            }
+          />
+        </div>
         {chatHistory.map((message, index) => {
           const isLast = index === chatHistory.length - 1;
           return (
@@ -453,8 +470,8 @@ export default function ChatView() {
                           index={taskIndex}
                           active={selectedTaskId === task.id}
                           onClick={() => {
-                            // 宽屏用右侧详情面板，窄屏直接打开编辑器
-                            if (window.matchMedia('(min-width: 1280px)').matches) {
+                            // 宽屏（右栏常驻）用右侧详情面板，窄屏直接打开编辑器
+                            if (window.matchMedia(`(min-width: ${DETAIL_RAIL_MIN_WIDTH}px)`).matches) {
                               selectTask(task.id);
                             } else {
                               openTaskEditor({ taskId: task.id });
@@ -492,14 +509,13 @@ export default function ChatView() {
             <RefreshCw size={14} /> 重试上一次请求
           </button>
         )}
-        <div ref={bottomRef} />
       </div>
 
       {undoToast && (
         <div
           role="group"
           aria-label="AI 删除撤销"
-          className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-2rem)] sm:w-auto sm:max-w-lg flex items-center gap-3 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl animate-in slide-in-from-bottom-2"
+          className="absolute bottom-20 md:bottom-24 left-1/2 -translate-x-1/2 z-30 md:z-20 w-[calc(100%-2rem)] sm:w-auto sm:max-w-lg flex items-center gap-3 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl animate-in slide-in-from-bottom-2"
         >
           <Undo2 size={16} className="text-amber-300 shrink-0" />
           <span role="status" aria-live="polite" className="min-w-0 flex-1">
@@ -530,7 +546,7 @@ export default function ChatView() {
         </div>
       )}
 
-      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] sm:w-[85%] max-w-3xl bg-white/80 backdrop-blur-xl border border-white rounded-[32px] shadow-lg p-2 flex items-center gap-2 sm:gap-3 transition-[background-color,border-color,box-shadow] duration-200 focus-within:bg-white focus-within:border-blue-200 focus-within:shadow-xl">
+      <div className="absolute bottom-2 md:bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] sm:w-[85%] max-w-3xl bg-white/80 backdrop-blur-xl border border-white rounded-[32px] shadow-lg p-2 flex items-center gap-2 sm:gap-3 transition-[background-color,border-color,box-shadow] duration-200 focus-within:bg-white focus-within:border-blue-200 focus-within:shadow-xl">
         {/* 六宫格：仅有展开时才挂载，避免收起态留下可聚焦的隐藏按钮 */}
         {quickOpen && (
           <div
@@ -664,9 +680,13 @@ export default function ChatView() {
           value={inputValue}
           onChange={(event) => setInputValue(event.target.value)}
           onKeyDown={(event) => event.key === 'Enter' && !event.nativeEvent.isComposing && handleSend()}
+          onFocus={(event) =>
+            event.currentTarget.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+          }
+          enterKeyHint="send"
           placeholder="和 DayMind 聊聊今天的安排...（按 / 快速聚焦）"
           aria-label="聊天输入框"
-          className="flex-1 min-w-0 bg-transparent outline-none text-slate-700 text-[15px]"
+          className="flex-1 min-w-0 bg-transparent outline-none text-slate-700 text-[16px] md:text-[15px]"
         />
         <button
           type="button"

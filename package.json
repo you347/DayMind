@@ -32,11 +32,14 @@
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
+    "clsx": "^2.1.1",
     "lucide-react": "^1.8.0",
+    "motion": "^12.43.0",
     "next": "16.5.0",
     "nodemailer": "^7.0.13",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "tailwind-merge": "^3.7.3",
     "thinking-orbs": "^0.3.2",
     "zod": "^4.6.7",
     "zustand": "^5.0.12"

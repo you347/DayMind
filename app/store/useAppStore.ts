@@ -10,6 +10,7 @@ import { createChatSlice } from './slices/chatSlice';
 import { createPreferenceSlice } from './slices/preferenceSlice';
 import { createFocusSlice } from './slices/focusSlice';
 import { createEditorSlice } from './slices/editorSlice';
+import { createWeatherSlice } from './slices/weatherSlice';
 
 // 关键常量继续从原路径导出，app/ 下现有 import 无需改动
 export { GREETING } from './slices/chatSlice';
@@ -23,6 +24,7 @@ export const useAppStore = create<AppState>()((set, get, store) => ({
   ...createPreferenceSlice(set, get, store),
   ...createFocusSlice(set, get, store),
   ...createEditorSlice(set, get, store),
+  ...createWeatherSlice(set, get, store),
 }));
 
 /** 某一天的任务 */

@@ -261,25 +261,25 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
   };
 
   return (
-    <div className="flex h-full animate-in fade-in slide-in-from-right-4 duration-700">
+    <div className="flex h-full min-w-0 animate-in fade-in slide-in-from-right-4 duration-700">
       {/* 拖拽惯性影像：固定在视口上跟随指针，不受容器滚动影响 */}
       <VelocityDragGhost spec={dragGhost} />
       <div className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8 overflow-y-auto scrollbar-hide">
-        <header className="flex flex-wrap justify-between items-center gap-4 mb-8">
-          <div className="flex items-center gap-4">
+        <header className="flex flex-wrap justify-between items-center gap-4 mb-8 max-md:gap-2 max-md:mb-4">
+          <div className="flex items-center gap-4 max-md:min-w-0 max-md:flex-1 max-md:flex-wrap max-md:gap-2">
             <button
               type="button"
               aria-label={viewMode === 'month' ? '上个月' : '上一周'}
               onClick={goPrev}
-              className="p-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors"
+              className="p-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
             >
               <ChevronLeft size={18} />
             </button>
-            <div>
-              <h2 className="text-3xl font-extrabold text-[var(--ink-strong)]">
+            <div className="max-md:min-w-0">
+              <h2 className="text-3xl font-extrabold text-[var(--ink-strong)] max-md:text-lg max-md:leading-snug">
                 {viewMode === 'month' ? monthLabel : weekRangeLabel}
               </h2>
-              <p className="text-[var(--ink-muted)] text-sm mt-1 font-medium">
+              <p className="text-[var(--ink-muted)] text-sm mt-1 font-medium max-md:text-xs">
                 {viewMode === 'month' ? '按日期查看你已生成的所有计划' : '拖动任务卡片即可改期与改时间'}
               </p>
             </div>
@@ -287,7 +287,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
               type="button"
               aria-label={viewMode === 'month' ? '下个月' : '下一周'}
               onClick={goNext}
-              className="p-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors"
+              className="p-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
             >
               <ChevronRight size={18} />
             </button>
@@ -295,20 +295,20 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
               <button
                 type="button"
                 onClick={goToday}
-                className="rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-xs font-bold text-[var(--ink-body)] transition-colors hover:text-[var(--accent)]"
+                className="rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-xs font-bold text-[var(--ink-body)] transition-colors hover:text-[var(--accent)] max-md:min-h-11 max-md:px-4"
               >
                 今天
               </button>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-md:w-full max-md:flex-wrap max-md:gap-2">
             <button
               type="button"
               aria-label={`重新安排 ${selectedDate} 的任务${
                 conflicts.length > 0 ? `，发现 ${conflicts.length} 处时间冲突` : ''
               }`}
               onClick={() => setRescheduleOpen(true)}
-              className="flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-xs font-bold text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)]"
+              className="flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-xs font-bold text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)] max-md:min-h-11 max-md:text-sm"
             >
               <Sparkles size={14} aria-hidden="true" />
               <span>重新安排</span>
@@ -324,7 +324,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
                 type="button"
                 aria-pressed={viewMode === 'month'}
                 onClick={() => setViewMode('month')}
-                className={`flex items-center gap-1 px-3 py-2 text-xs font-bold transition-colors ${
+                className={`flex items-center gap-1 px-3 py-2 text-xs font-bold transition-colors max-md:min-h-11 max-md:px-4 ${
                   viewMode === 'month'
                     ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--accent)]'
@@ -337,7 +337,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
                 type="button"
                 aria-pressed={viewMode === 'week'}
                 onClick={() => setViewMode('week')}
-                className={`flex items-center gap-1 px-3 py-2 text-xs font-bold transition-colors ${
+                className={`flex items-center gap-1 px-3 py-2 text-xs font-bold transition-colors max-md:min-h-11 max-md:px-4 ${
                   viewMode === 'week'
                     ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--accent)]'
@@ -351,8 +351,8 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
         </header>
 
         {viewMode === 'month' ? (
-          <div className="min-w-0 bg-[var(--surface)] backdrop-blur-2xl border border-[var(--line)] rounded-[24px] sm:rounded-[40px] p-3 sm:p-6 lg:p-8 shadow-sm">
-            <div className="grid grid-cols-7 gap-1 sm:gap-4 mb-4">
+          <div className="min-w-0 bg-[var(--surface)] backdrop-blur-2xl border border-[var(--line)] rounded-[24px] sm:rounded-[40px] p-3 sm:p-6 lg:p-8 shadow-sm max-md:p-2">
+            <div className="grid grid-cols-7 gap-1 sm:gap-4 mb-4 max-md:mb-2">
               {DAY_LABELS.map((label) => (
                 <div
                   key={label}
@@ -363,7 +363,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
               ))}
             </div>
 
-            <div className="grid grid-cols-7 auto-rows-[144px] gap-1 sm:gap-2">
+            <div className="grid grid-cols-7 auto-rows-[144px] gap-1 sm:gap-2 max-md:auto-rows-[104px] max-md:gap-1">
               {Array.from({ length: leadingBlanks }, (_, index) => (
                 <div key={`blank-${index}`} aria-hidden="true" />
               ))}
@@ -391,7 +391,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
                       }
                     }}
                     onDrop={(event) => handleMonthDrop(event, key)}
-                    className={`relative min-w-0 p-2 sm:p-3 rounded-[24px] border transition-all ${
+                    className={`relative min-w-0 p-2 sm:p-3 rounded-[24px] border transition-all max-md:p-1 max-md:rounded-lg ${
                       isDropTarget
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                         : isToday
@@ -406,7 +406,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
                       aria-label={`选择 ${monthIndex + 1} 月 ${day} 日${
                         key === selectedDate ? '（当前选择）' : ''
                       }`}
-                      className={`-mx-1 rounded-lg px-1 text-sm font-bold transition-colors ${
+                      className={`-mx-1 rounded-lg px-1 text-sm font-bold transition-colors max-md:mx-auto max-md:flex max-md:min-h-11 max-md:w-full max-md:items-center max-md:justify-center ${
                         key === selectedDate
                           ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                           : isToday
@@ -417,7 +417,7 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
                       {day}
                     </button>
 
-                    <div className="mt-2 min-w-0 space-y-1">
+                    <div className="mt-2 min-w-0 space-y-1 max-md:hidden">
                       {dayTasks.slice(0, 3).map((task) => (
                         <button
                           type="button"
@@ -497,11 +497,38 @@ export default function CalendarView({ tasks = [], onToggleTask }: CalendarViewP
                       )}
                     </div>
 
+                    {dayTasks.length > 0 && (
+                      <button
+                        type="button"
+                        aria-expanded={openDay === key}
+                        aria-label={`查看 ${monthIndex + 1} 月 ${day} 日 ${dayTasks.length} 个任务`}
+                        onClick={() => setOpenDay(openDay === key ? null : key)}
+                        className="mt-1 flex min-h-11 w-full flex-col items-center justify-center gap-1 rounded-md md:hidden"
+                      >
+                        <span className="flex items-center gap-0.5">
+                          {dayTasks.slice(0, 4).map((task) => (
+                            <span
+                              key={task.id}
+                              aria-hidden="true"
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                task.completed ? 'bg-green-500' : 'bg-[var(--accent)]'
+                              }`}
+                            />
+                          ))}
+                        </span>
+                        {dayTasks.length > 4 && (
+                          <span className="text-[9px] font-bold text-[var(--ink-muted)]">
+                            +{dayTasks.length - 4}
+                          </span>
+                        )}
+                      </button>
+                    )}
+
                     {openDay === key && (
                       <div
                         className={`absolute ${isRightEdge ? 'right-2' : 'left-2'} ${
                           placeDetailsAbove ? 'bottom-full mb-1' : 'top-full -mt-1'
-                        } z-40 w-64 max-w-[calc(100vw-2rem)] bg-[var(--surface-strong)] rounded-xl border border-[var(--line)] shadow-xl p-1.5 max-h-48 overflow-y-auto space-y-1`}
+                        } z-40 w-64 max-w-[calc(100vw-2rem)] bg-[var(--surface-strong)] rounded-xl border border-[var(--line)] shadow-xl p-1.5 max-h-48 overflow-y-auto space-y-1 max-md:fixed max-md:inset-x-4 max-md:right-4 max-md:left-4 max-md:top-1/2 max-md:bottom-auto max-md:mt-0 max-md:mb-0 max-md:w-auto max-md:max-w-none max-md:-translate-y-1/2 max-md:z-[45]`}
                       >
                         {dayTasks.map((task) => (
                           <button
@@ -741,7 +768,9 @@ function WeekTimeline({
   onTaskClick,
 }: WeekTimelineProps) {
   return (
-    <div className="bg-[var(--surface)] backdrop-blur-2xl border border-[var(--line)] rounded-[24px] sm:rounded-[40px] p-3 sm:p-6 shadow-sm">
+    <div className="bg-[var(--surface)] backdrop-blur-2xl border border-[var(--line)] rounded-[24px] sm:rounded-[40px] p-3 sm:p-6 shadow-sm max-md:p-2">
+      <div className="overflow-x-auto md:overflow-visible">
+      <div className="min-w-[600px] md:min-w-0">
       <div className="flex">
         <div className="w-10 sm:w-12 shrink-0" aria-hidden="true" />
         <div className="grid flex-1 grid-cols-7 gap-1 sm:gap-2">
@@ -877,6 +906,8 @@ function WeekTimeline({
             );
           })}
         </div>
+      </div>
+      </div>
       </div>
     </div>
   );

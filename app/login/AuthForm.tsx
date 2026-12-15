@@ -23,7 +23,7 @@ interface FormError {
 }
 
 const inputClass =
-  'w-full bg-white/80 border border-slate-200 rounded-xl pl-10 pr-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors';
+  'w-full bg-white/80 border border-slate-200 rounded-xl pl-10 pr-3 py-2.5 text-base md:text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors';
 
 const iconClass =
   'absolute left-3 top-1/2 -translate-y-1/2 text-slate-300 pointer-events-none';
@@ -208,7 +208,7 @@ export default function AuthForm() {
           : !identifier.trim() || !password);
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center p-4 bg-[var(--app-bg)] font-sans text-slate-800">
+    <div className="min-h-dvh md:min-h-screen w-full flex items-center justify-center overflow-y-auto px-4 pt-[calc(1rem+var(--dm-safe-top))] pb-[calc(1rem+var(--dm-safe-bottom))] md:p-4 bg-[var(--app-bg)] font-sans text-slate-800">
       <div className="w-full max-w-md">
         <div className="flex items-center gap-3 mb-8 px-2">
           <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-500 to-indigo-500 text-[var(--on-accent)] flex items-center justify-center shadow-md">
@@ -320,6 +320,7 @@ export default function AuthForm() {
                       onChange={(event) => setUsername(event.target.value)}
                       maxLength={20}
                       autoComplete="username"
+                      enterKeyHint="next"
                       placeholder="3-20 位字母、数字或下划线"
                       {...fieldErrorProps('username')}
                       className={inputClass}
@@ -338,6 +339,7 @@ export default function AuthForm() {
                       onChange={(event) => setIdentifier(event.target.value)}
                       maxLength={254}
                       autoComplete="username"
+                      enterKeyHint="next"
                       placeholder="账号名，或 you@example.com"
                       {...fieldErrorProps('identifier')}
                       className={inputClass}
@@ -358,6 +360,7 @@ export default function AuthForm() {
                       onChange={(event) => setEmail(event.target.value)}
                       autoComplete="email"
                       inputMode="email"
+                      enterKeyHint="next"
                       placeholder="you@example.com"
                       {...fieldErrorProps('email')}
                       className={inputClass}
@@ -379,6 +382,7 @@ export default function AuthForm() {
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
                       autoComplete="new-password"
+                      enterKeyHint="go"
                       placeholder="至少 8 位"
                       {...fieldErrorProps('password')}
                       className={inputClass}
@@ -399,6 +403,7 @@ export default function AuthForm() {
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
                       autoComplete="current-password"
+                      enterKeyHint="go"
                       placeholder="请输入密码"
                       {...fieldErrorProps('password')}
                       className={inputClass}
@@ -416,12 +421,13 @@ export default function AuthForm() {
                       onChange={(event) =>
                         setCode(event.target.value.replace(/\D/g, '').slice(0, 6))
                       }
+                      type="text"
                       inputMode="numeric"
                       autoComplete="one-time-code"
                       placeholder="6 位数字"
                       aria-label="邮箱验证码"
                       {...fieldErrorProps('code')}
-                      className="flex-1 min-w-0 bg-white/80 border border-slate-200 rounded-xl px-3 py-2.5 text-sm tracking-[0.3em] text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors"
+                      className="flex-1 min-w-0 bg-white/80 border border-slate-200 rounded-xl px-3 py-2.5 text-base md:text-sm tracking-[0.3em] text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors"
                     />
                     <button
                       type="button"
@@ -453,6 +459,7 @@ export default function AuthForm() {
                       value={newPassword}
                       onChange={(event) => setNewPassword(event.target.value)}
                       autoComplete="new-password"
+                      enterKeyHint="go"
                       placeholder="至少 8 位"
                       {...fieldErrorProps('newPassword')}
                       className={inputClass}
@@ -470,7 +477,7 @@ export default function AuthForm() {
                 <p
                   id="auth-error"
                   role="alert"
-                  className="text-xs font-bold text-rose-500 leading-relaxed"
+                  className="text-xs font-bold text-rose-500 leading-relaxed break-words"
                 >
                   {error.message}
                 </p>
@@ -479,7 +486,7 @@ export default function AuthForm() {
               <button
                 type="submit"
                 disabled={submitDisabled}
-                className="w-full bg-blue-600 text-[var(--on-accent)] py-3 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-blue-700 active:scale-[0.99] transition-[background-color,transform] disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full min-h-[48px] md:min-h-0 bg-blue-600 text-[var(--on-accent)] py-3 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-blue-700 active:scale-[0.99] transition-[background-color,transform] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {busy && <Loader2 size={16} className="animate-spin" />}
                 {submitLabel}

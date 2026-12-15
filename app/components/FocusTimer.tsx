@@ -69,7 +69,7 @@ function TimerWidget({ focus, stopFocus }: { focus: FocusSession; stopFocus: () 
     <div
       role="timer"
       aria-label={`专注中：${focus.title}`}
-      className="fixed bottom-6 right-6 z-50 bg-white/90 backdrop-blur-xl border border-white shadow-xl rounded-[24px] pl-4 pr-2 py-2.5 flex items-center gap-3 animate-in fade-in slide-in-from-bottom-2 duration-300"
+      className="fixed right-4 bottom-[calc(var(--dm-tabbar-total)_+_0.75rem)] z-[45] max-w-[calc(100vw_-_2rem)] md:right-6 md:bottom-6 md:max-w-none bg-white/90 backdrop-blur-xl border border-white shadow-xl rounded-[24px] pl-4 pr-2 py-2.5 flex items-center gap-3 animate-in fade-in slide-in-from-bottom-2 duration-300"
     >
       {done ? (
         <span className="flex items-center gap-2 text-sm font-bold text-green-600 py-1.5">

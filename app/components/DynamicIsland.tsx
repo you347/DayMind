@@ -1,25 +1,30 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  BellRing,
-  Check,
-  ChevronRight,
-  Clock3,
-  Lock,
-  Play,
-  Plus,
-  Sparkles,
-  Square,
-  Unlock,
-} from 'lucide-react';
+import { Lock, Unlock, UserRound } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useAppStore } from '../store/useAppStore';
-import NotificationCenter from './NotificationCenter';
 import { fetchHabits, toggleHabitCheck } from '../../lib/api';
-import { todayKey } from '../../lib/date';
-import type { HabitData } from '../types';
+import { shiftDateKey, toDateKey } from '../../lib/date';
+import type { HabitData, WeatherSummary } from '../types';
+import { NotificationBell } from '@/components/motion/notification-bell';
+import { EASE_OUT } from '@/lib/ease';
+import { cn } from '@/lib/utils';
+import { WEATHER_TTL_MS, weatherRequestKey } from '../store/slices/weatherSlice';
+import { IslandExpandedBody } from './island/IslandExpandedBody';
+import { IslandHoverBody } from './island/IslandHoverBody';
+import { IslandPanelBody, type IslandPanelActions } from './island/IslandPanelBody';
+import { IslandSlot } from './island/IslandSlot';
+import { IslandTopRow } from './island/IslandTopRow';
 import {
+  ISLAND_INK,
+  ISLAND_RADIUS,
+  ISLAND_SHELL_SPRING,
+  islandShellShadow,
+} from './island/islandTheme';
+import {
+  ISLAND_LADDER,
   ISLAND_STATES,
-  type IslandState,
+  activityFor,
   countPending,
   escapeTarget,
   findNextTask,
@@ -27,25 +32,40 @@ import {
   isDueSoon,
   isHabitChecked,
   minutesOfDay,
+  msToNextMinute,
   nextSlotTime,
   recentKeys,
   taskProgress,
-  weekCompletion,
   timeToMinutes,
   todayTasksOf,
+  weekCompletion,
+  type IslandState,
 } from './islandUtils';
 
 const LOCK_KEY = 'daymind-island-lock';
 const OFFSET_KEY = 'daymind-island-offset';
 /** 习惯数据缓存 60s，避免每次展开都请求 */
 const HABIT_TTL_MS = 60_000;
+/** 拖拽偏移距视口边缘至少留出的距离 */
+const DRAG_EDGE_MARGIN = 12;
+/** 首次出现时从一个 iPhone 胶囊大小舒展开来 */
+const BLOOM_WIDTH = 126;
+/** 进入面板后，顶栏右端的铃铛与锁定晚于形变出现 */
+const CONTROLS_DELAY_MS = 320;
+/** 悬停期间每隔这么久向桌面壳核对一次光标位置（见「悬停时定期核对光标」） */
+const HOVER_CURSOR_POLL_MS = 250;
 
-/** Electron preload 暴露的门面；浏览器里为 undefined，组件退化为纯 CSS 尺寸 */
+/** Electron preload 暴露的门面；浏览器里为 undefined，组件退化为纯页面内的岛 */
 interface IslandBridge {
   resize: (state: string) => Promise<{ width: number; height: number } | null>;
   passthrough: (enabled: boolean) => void;
-  drag: (dx: number, dy: number) => void;
+  /** 开始拖动：按住点在窗口内的位置。之后窗口由主进程跟随系统光标，页面不再上报位移 */
+  dragStart: (x: number, y: number) => void;
+  /** 拖动中每收到一次指针移动就调用一次：请桌面壳立刻把窗口对齐到系统光标 */
+  dragPulse: () => void;
   dragEnd: () => void;
+  /** 系统光标此刻是否落在窗口内的这块区域上 */
+  cursorOver: (rect: { x: number; y: number; width: number; height: number }) => Promise<boolean>;
   openApp: () => void;
   onStateChange: (cb: (state: string) => void) => () => void;
 }
@@ -76,19 +96,49 @@ function readOffset(): number {
 }
 
 function clampOffset(value: number): number {
-  const half = window.innerWidth / 2 - 150;
+  const half = Math.max(0, window.innerWidth / 2 - ISLAND_STATES.idle.width / 2 - DRAG_EDGE_MARGIN);
   return Math.max(-half, Math.min(half, value));
 }
 
+/** 桌面壳里尚未登录时，整座岛只显示这一条：提示与「登录」入口 */
+function LoggedOutBar({ onLogin }: { onLogin: () => void }) {
+  return (
+    <div className="flex h-full items-center gap-2.5 pl-4 pr-2.5">
+      <span
+        className="grid h-6 w-6 shrink-0 place-items-center rounded-full"
+        style={{ background: '#FFD60A', color: '#0b0b0f' }}
+      >
+        <UserRound size={14} strokeWidth={2.5} />
+      </span>
+      <span className="min-w-0 truncate text-[13px] font-medium text-white/90">未登录 DayMind</span>
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          onLogin();
+        }}
+        className="ml-auto shrink-0 rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#0b0b0f] transition-colors hover:bg-[#e4e4e7]"
+      >
+        登录
+      </button>
+    </div>
+  );
+}
+
 /**
- * DayMind 灵动岛（Web 变体）。
+ * DayMind 灵动岛。
  *
- * 遵循 docs 规格：四态尺寸表、内容层动画（不依赖窗口）、Esc 逐级回退、
- * 悬停/离开延时、点击外部收起。额外提供岛自身能力：水平拖拽并记忆位置、
- * 状态锁、专注倒计时联动、到点高亮、快捷添加与习惯打卡。
+ * 外观向 iPhone 的灵动岛看齐：纯黑不透明的壳体、固定不变的圆角、
+ * 文字够大够重，颜色只留给正在进行的事项。四种状态共用同一条顶栏
+ * （时钟 · 进行中的事项 · 天气），其余内容从顶栏下方展开，
+ * 所以岛在状态之间形变时时钟和天气一直都在。
  *
- * 与规格的一处有意偏差：岛体背景用实色 #0A0C10 而非 rgba(0,0,0,0.82)。
- * 规格面向桌面壁纸，而本组件浮在信息密集的 Web 应用上，透明会让底层按钮与文字透上来。
+ * 形变由一条弹簧驱动岛体自身的宽高。桌面悬浮窗的窗口必须比岛体大一点才能画下投影，
+ * 而窗口又不能比岛体大太多（窗口范围内的点击不会落到下面的应用上），所以窗口这样跟随：
+ * 岛要变大时窗口先一步变大，岛在窗口里舒展；岛要缩小时先收缩，收到位后窗口再贴合。
+ *
+ * 其余能力：Esc 逐级回退、点击外部收起、拖动并记忆位置（桌面壳里拖的是真实窗口）、状态锁定、
+ * 专注倒计时联动、到点高亮、快捷添加与习惯打卡、通知列表。
  */
 export default function DynamicIsland({ desktop = false }: { desktop?: boolean }) {
   const tasks = useAppStore((state) => state.tasks);
@@ -102,6 +152,11 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
   const stopFocus = useAppStore((state) => state.stopFocus);
   const account = useAppStore((state) => state.account);
   const ready = useAppStore((state) => state.ready);
+  const city = useAppStore((state) => state.preferences.city);
+  const latitude = useAppStore((state) => state.preferences.latitude);
+  const longitude = useAppStore((state) => state.preferences.longitude);
+  const weather = useAppStore((state) => state.weather);
+  const loadWeather = useAppStore((state) => state.loadWeather);
 
   const [state, setState] = useState<IslandState>('idle');
   const [locked, setLocked] = useState(false);
@@ -115,26 +170,53 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
   const [adding, setAdding] = useState(false);
   const [dismissing, setDismissing] = useState(false);
   const [centerOpen, setCenterOpen] = useState(false);
+  const [focusQuickAdd, setFocusQuickAdd] = useState(false);
+  /** 面板顶栏右端的铃铛与锁定：等岛舒展开之后再出现，免得一进面板就挤在小小的胶囊里 */
+  const [controlsShown, setControlsShown] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const islandRef = useRef<HTMLElement | null>(null);
   const enterTimer = useRef<number | null>(null);
   const leaveTimer = useRef<number | null>(null);
-  const dragRef = useRef<{ startX: number; baseOffset: number; moved: boolean; lastX: number; lastY: number } | null>(null);
+  const dragRef = useRef<{ startX: number; startY: number; baseOffset: number; moved: boolean } | null>(null);
   /** 记住上次打开到的层级：收起后再点，直接回到面板而不是重新从展开开始 */
   const lastOpenRef = useRef<IslandState>('expanded');
+  /** 桌面壳的窗口当前停在阶梯上的哪一档（见下方窗口跟随的说明） */
+  const windowStateRef = useRef<IslandState | null>(null);
+  const centerOpenRef = useRef(false);
+  const reduce = useReducedMotion();
 
   const meta = ISLAND_STATES[state];
 
-  // 客户端挂载后再读本地偏好与时间：放到下一帧，避免 SSR 水合不一致与同步 setState
+  const clearEnterTimer = useCallback(() => {
+    if (enterTimer.current) {
+      window.clearTimeout(enterTimer.current);
+      enterTimer.current = null;
+    }
+  }, []);
+
+  // 客户端挂载后再读本地偏好：放到下一帧，避免 SSR 水合不一致与同步 setState
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       setLocked(readLock());
       setOffsetX(readOffset());
-      setNow(new Date());
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
+
+  /**
+   * 时钟：专注进行中每秒刷新（倒计时要用），其余时间对齐到整分刷新，
+   * 平时每分钟只渲染一次。首次取时放到宏任务里，不在 effect 体内同步 setState。
+   */
+  useEffect(() => {
+    let timer = 0;
+    const tick = () => {
+      setNow(new Date());
+      timer = window.setTimeout(tick, focus ? 1000 : msToNextMinute(new Date()));
+    };
+    timer = window.setTimeout(tick, 0);
+    return () => window.clearTimeout(timer);
+  }, [focus]);
 
   // 锁定时窗口尺寸保持不变，仅切换图标状态
   const go = useCallback(
@@ -149,45 +231,148 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
   );
 
   // ── 桌面壳模式（Electron 悬浮窗）──────────────────────────────────
+  /**
+   * 向桌面壳核对：系统光标此刻是否真的停在岛体上。
+   * 待机时窗口是鼠标穿透的，页面里的进入、离开事件不能反映指针的真实位置，只有这个核对结果可信；
+   * 浏览器里没有桌面壳，返回 null 表示无法核对。
+   */
+  const cursorOnIsland = useCallback(async (): Promise<boolean | null> => {
+    if (!desktop || !window.island) return null;
+    const rect = islandRef.current?.getBoundingClientRect();
+    if (!rect) return false;
+    // 核对本身失败（例如窗口正在关闭）按「无法核对」处理，不留未处理的错误
+    return window.island
+      .cursorOver({ x: rect.left, y: rect.top, width: rect.width, height: rect.height })
+      .catch(() => null);
+  }, [desktop]);
+
+  /** 延时一点再唤醒悬停；到时候先核对光标确实停在岛上，鼠标快速掠过时岛就不会闪一下 */
+  const scheduleHover = useCallback(() => {
+    clearEnterTimer();
+    enterTimer.current = window.setTimeout(() => {
+      enterTimer.current = null;
+      void cursorOnIsland().then((over) => {
+        if (over === false) return;
+        // 核对是异步的：期间岛可能已经被别的事情打开，这时只做「待机 → 悬停」，不覆盖更新的状态
+        setState((current) => (current === 'idle' && !locked ? 'hover' : current));
+      });
+    }, ISLAND_STATES.idle.enterDelay);
+  }, [clearEnterTimer, cursorOnIsland, locked]);
+
+  /**
+   * 悬停时指针离开了岛体：延时一点再回落，到时候先核对光标确实已经离开。
+   * 待机转悬停的那一瞬间页面可能收到一个并不可信的「离开」，不核对的话岛会刚展开就收起。
+   */
+  const scheduleCollapse = useCallback(() => {
+    if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
+    leaveTimer.current = window.setTimeout(() => {
+      leaveTimer.current = null;
+      void cursorOnIsland().then((over) => {
+        if (over !== true) go('idle');
+      });
+    }, ISLAND_STATES.hover.leaveDelay);
+  }, [cursorOnIsland, go]);
+
+  /**
+   * 悬停时定期向桌面壳核对光标位置。鼠标一步就移出窗口时（快速甩开），系统偶尔不会通知页面
+   * 「指针已经离开」，只靠离开事件的话岛会一直停在悬停。这里兜底：发现光标已经不在岛上，就按离开处理。
+   */
+  useEffect(() => {
+    if (!desktop || state !== 'hover' || dragging || locked) return;
+    const timer = window.setInterval(() => {
+      void cursorOnIsland().then((over) => {
+        // 已经有一个「离开」在等延时了就不再重新计时，免得越等越久
+        if (over === false && !leaveTimer.current) scheduleCollapse();
+      });
+    }, HOVER_CURSOR_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [desktop, state, dragging, locked, cursorOnIsland, scheduleCollapse]);
+
   const authedForWindow = ready ? account !== null : null;
+  /** 桌面壳里处于未登录状态：此时加密轮询，用户在主窗口登录后岛才能尽快自己恢复 */
+  const waitingForLogin = desktop && authedForWindow === false;
 
   // 未登录时强制回到 idle，保证「登录」按钮始终可见可点（渲染期调整）
   if (desktop && authedForWindow === false && state !== 'idle') {
     setState('idle');
   }
 
-  // 状态变化 → 主进程按状态表调整真实窗口尺寸；idle 时鼠标穿透
+  /**
+   * 窗口跟随（只在桌面壳里生效）。首次挂载时窗口与渲染层对齐一次；
+   * 之后岛要变大时窗口先一步到位，缩小时留给岛体收缩完成后再贴合。
+   * idle 时鼠标穿透，点击落到岛下面的应用上。
+   */
   useEffect(() => {
     if (!desktop) return;
-    window.island?.resize(state);
+    const synced = windowStateRef.current;
+    if (synced === null || ISLAND_LADDER.indexOf(state) > ISLAND_LADDER.indexOf(synced)) {
+      windowStateRef.current = state;
+      void window.island?.resize(state);
+    }
     window.island?.passthrough(state === 'idle' && authedForWindow !== false);
   }, [desktop, state, authedForWindow]);
 
-  // 桌面壳里没有 AppShell，由岛自行拉取快照并轮询
+  /** 岛体的形变结束后，让窗口贴合到岛体的实际大小 */
+  const handleShellSettled = useCallback(() => {
+    if (!desktop || windowStateRef.current === state) return;
+    windowStateRef.current = state;
+    void window.island?.resize(state);
+  }, [desktop, state]);
+
+  /**
+   * 岛所在的页面没有 AppShell，快照要由岛自己拉取：
+   * 桌面壳常驻，每 30 秒轮询一次，未登录时缩短为 5 秒；浏览器直接打开 /island 调试时挂载拉取一次即可。
+   */
   useEffect(() => {
-    if (!desktop) return;
     const kick = window.setTimeout(() => void useAppStore.getState().bootstrap(), 0);
-    const interval = window.setInterval(() => void useAppStore.getState().bootstrap(), 30_000);
+    const poll = desktop
+      ? window.setInterval(() => void useAppStore.getState().bootstrap(), waitingForLogin ? 5_000 : 30_000)
+      : null;
+    return () => {
+      window.clearTimeout(kick);
+      if (poll !== null) window.clearInterval(poll);
+    };
+  }, [desktop, waitingForLogin]);
+
+  /**
+   * 天气：全应用共用 store 里的一份。挂载后拉取一次，之后与服务端缓存同频（10 分钟）刷新；
+   * 城市或坐标变化时立即重拉。岛上不尝试浏览器定位——桌面壳与 CSP 都不允许。
+   */
+  const coords = latitude != null && longitude != null ? { latitude, longitude } : null;
+  const weatherKey = weatherRequestKey(city, coords);
+  const canLoadWeather = !desktop || account !== null;
+
+  useEffect(() => {
+    if (!canLoadWeather) return;
+    const kick = window.setTimeout(() => void loadWeather(), 0);
+    const interval = window.setInterval(() => void loadWeather(), WEATHER_TTL_MS);
     return () => {
       window.clearTimeout(kick);
       window.clearInterval(interval);
     };
-  }, [desktop]);
+  }, [canLoadWeather, loadWeather, weatherKey]);
+
+  // 只采用与当前定位匹配的结果：切换城市后，旧地点的天气不会闪现
+  const weatherSummary: WeatherSummary | null =
+    weather?.key === weatherKey && weather.summary.available ? weather.summary : null;
 
   // 穿透态收不到 pointerenter，只能靠 forward 过来的 mousemove 唤醒悬停
   useEffect(() => {
     if (!desktop) return;
-    const onMove = () => {
-      if (state !== 'idle' || locked || enterTimer.current) return;
-      enterTimer.current = window.setTimeout(() => {
-        enterTimer.current = null;
-        go('hover');
-      }, ISLAND_STATES.idle.enterDelay || 120);
+    const onMove = (event: MouseEvent) => {
+      if (state !== 'idle' || locked) return;
+      // 窗口比岛体大一圈，指针落在透明的留白里不算悬停在岛上
+      const target = event.target as Node | null;
+      if (!target || !islandRef.current?.contains(target)) {
+        // 指针移到了窗口的透明留白里：不在岛上，取消唤醒
+        clearEnterTimer();
+        return;
+      }
+      if (!enterTimer.current) scheduleHover();
     };
     const onLeave = () => {
-      if (state !== 'hover') return;
-      if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
-      leaveTimer.current = window.setTimeout(() => go('idle'), ISLAND_STATES.hover.leaveDelay);
+      if (state !== 'hover' || dragging) return;
+      scheduleCollapse();
     };
     window.addEventListener('mousemove', onMove);
     document.addEventListener('mouseleave', onLeave);
@@ -195,7 +380,7 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
       window.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseleave', onLeave);
     };
-  }, [desktop, state, locked, go]);
+  }, [desktop, state, locked, dragging, clearEnterTimer, scheduleHover, scheduleCollapse]);
 
   // 主进程在显示器/缩放变化时要求回到 idle
   useEffect(() => {
@@ -219,6 +404,26 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
     };
   }, [desktop, go]);
 
+  // 离开面板时收掉只属于面板的东西：通知列表、快速添加框的聚焦请求（渲染期调整，
+  // 与上面「未登录回到 idle」的做法一致，不多渲染一轮）
+  if (state !== 'panel') {
+    if (centerOpen) setCenterOpen(false);
+    if (focusQuickAdd) setFocusQuickAdd(false);
+    if (controlsShown) setControlsShown(false);
+  }
+
+  useEffect(() => {
+    if (state !== 'panel') return;
+    const timer = window.setTimeout(() => setControlsShown(true), reduce ? 0 : CONTROLS_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [state, reduce]);
+
+  useEffect(() => {
+    centerOpenRef.current = centerOpen;
+  }, [centerOpen]);
+
+  const closeCenter = useCallback(() => setCenterOpen(false), []);
+
   const handlePointerEnter = () => {
     if (locked || dragging) return;
     if (leaveTimer.current) {
@@ -226,28 +431,26 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
       leaveTimer.current = null;
     }
     if (state !== 'idle') return;
-    enterTimer.current = window.setTimeout(() => go('hover'), ISLAND_STATES.idle.enterDelay || 120);
+    scheduleHover();
   };
 
   const handlePointerLeave = () => {
     if (locked || dragging) return;
-    if (enterTimer.current) {
-      window.clearTimeout(enterTimer.current);
-      enterTimer.current = null;
-    }
+    // 待机时桌面壳把鼠标事件转发给页面，转发来的「离开」并不可信：光标还停在岛上时也会一连串地收到。
+    // 所以这时不取消唤醒，光标是否真的离开，等延时到了再向桌面壳核对（见 scheduleHover）。
+    if (!(desktop && state === 'idle')) clearEnterTimer();
     // 只有 hover 随鼠标离开回落；expanded/panel 是用户主动点开的，
     // 必须由 Esc / 点击外部 / 「收起」结束——否则输入时鼠标一动就闪回收起态。
     if (state !== 'hover') return;
-    leaveTimer.current = window.setTimeout(
-      () => go('idle'),
-      ISLAND_STATES.hover.leaveDelay,
-    );
+    scheduleCollapse();
   };
 
   // Esc 逐级回退；点击岛外收起
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || locked) return;
+      // 通知列表展开时，Esc 只关掉通知列表（由通知中心自己处理），岛保持面板状态
+      if (centerOpenRef.current) return;
       setState((current) => (current === 'idle' ? current : escapeTarget(current)));
     };
     const onPointerDown = (event: PointerEvent) => {
@@ -263,13 +466,6 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
       document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [locked]);
-
-  // 时钟：专注时每秒走，其余 30s 一次，减少重渲染
-  useEffect(() => {
-    const interval = focus ? 1000 : 30_000;
-    const id = window.setInterval(() => setNow(new Date()), interval);
-    return () => window.clearInterval(id);
-  }, [focus]);
 
   // 窗口尺寸变化时把拖拽偏移拉回可视范围
   useEffect(() => {
@@ -309,10 +505,9 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
     if (target.closest('button, input, textarea')) return;
     dragRef.current = {
       startX: event.clientX,
+      startY: event.clientY,
       baseOffset: offsetX,
       moved: false,
-      lastX: event.clientX,
-      lastY: event.clientY,
     };
     setDragging(true);
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
@@ -322,19 +517,26 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
     const drag = dragRef.current;
     if (!drag) return;
     if (desktop) {
-      const dx = event.clientX - drag.lastX;
-      const dy = event.clientY - drag.lastY;
-      if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
       if (drag.moved) {
-        window.island?.drag(dx, dy);
-        drag.lastX = event.clientX;
-        drag.lastY = event.clientY;
+        // 已经开始拖动：位置由桌面壳决定，这里只提醒它立刻对齐一次
+        window.island?.dragPulse();
+        return;
       }
+      if (Math.abs(event.clientX - drag.startX) + Math.abs(event.clientY - drag.startY) <= 3) return;
+      drag.moved = true;
+      // 只把按住点告诉桌面壳，之后窗口由它跟着系统光标走。这里不上报逐次位移：
+      // 页面里的指针坐标是相对窗口的，窗口一动坐标就跟着变，按它累加会让窗口来回拉扯、剧烈抖动。
+      window.island?.dragStart(drag.startX, drag.startY);
       return;
     }
     const delta = event.clientX - drag.startX;
     if (Math.abs(delta) > 3) drag.moved = true;
     setOffsetX(clampOffset(drag.baseOffset + delta));
+  };
+
+  const openFromPill = () => {
+    // 有未读提醒时直接进面板：那里有提醒的全文与「知道了」
+    go(notifications.length > 0 ? 'panel' : lastOpenRef.current);
   };
 
   const handlePointerUp = (event: React.PointerEvent) => {
@@ -347,17 +549,12 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
     if (!drag.moved) {
       // 未发生位移 → 视为点击：idle/hover 直接展开，避免依赖 click 命中目标。
       // 必须先取消待触发的 hover 定时器，否则它会在展开后把状态降回 hover。
-      if (enterTimer.current) {
-        window.clearTimeout(enterTimer.current);
-        enterTimer.current = null;
-      }
+      clearEnterTimer();
       if (leaveTimer.current) {
         window.clearTimeout(leaveTimer.current);
         leaveTimer.current = null;
       }
-      if (state === 'idle' || state === 'hover') {
-        go(notifications.length > 0 ? 'panel' : lastOpenRef.current);
-      }
+      if (state === 'idle' || state === 'hover') openFromPill();
       return;
     }
 
@@ -376,6 +573,15 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
     }
   };
 
+  /** 没等到松开就失去了指针捕获（例如被别的窗口抢走）：按松开处理，免得桌面壳的窗口一直跟着光标 */
+  const handleLostPointerCapture = () => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    setDragging(false);
+    if (drag.moved && desktop) window.island?.dragEnd();
+  };
+
   const toggleLock = () => {
     const next = !locked;
     setLocked(next);
@@ -387,14 +593,23 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
     if (!next) setState('idle');
   };
 
-  const today = useMemo(() => todayKey(), []);
+  /**
+   * 「今天」跟着时钟走，而不是挂载时定死：桌面悬浮窗常驻数天，
+   * 跨过零点后必须自动切到新的一天，否则会一直显示前一天的任务。
+   * 首帧之前 now 为空，此时不计算任何日期相关的内容。
+   */
+  const today = now ? toDateKey(now) : '';
+  const tomorrow = today ? shiftDateKey(today, 1) : '';
   const nowMinutes = now ? minutesOfDay(now) : 0;
-  const todayTasks = useMemo(() => todayTasksOf(tasks, today), [tasks, today]);
+  const todayTasks = useMemo(() => (today ? todayTasksOf(tasks, today) : []), [tasks, today]);
   const nextTask = useMemo(() => findNextTask(todayTasks, nowMinutes), [todayTasks, nowMinutes]);
   const progress = taskProgress(todayTasks);
   const pending = countPending(todayTasks);
   const dueTask = useMemo(
-    () => (now ? todayTasks.find((task) => !task.completed && isDueSoon(task.reminderAt, now)) : null),
+    () =>
+      now
+        ? (todayTasks.find((task) => !task.completed && isDueSoon(task.reminderAt, now)) ?? null)
+        : null,
     [todayTasks, now],
   );
   const uncheckedHabits = habits.filter((habit) => !isHabitChecked(habit, today));
@@ -404,34 +619,55 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
   const focusClock = `${String(Math.floor(focusRemaining / 60_000)).padStart(2, '0')}:${String(
     Math.floor((focusRemaining % 60_000) / 1000),
   ).padStart(2, '0')}`;
+  /** 专注剩余时间的比例，画成圆环 */
+  const focusRatio = focus ? Math.min(1, Math.max(0, focusRemaining / Math.max(1, focus.durationMs))) : 0;
 
-  const headline = notification
-    ? notification.title
-    : focus
-      ? `专注中 · ${focus.title}`
-      : dueTask
-        ? `⏰ ${dueTask.title} 到点了`
-        : nextTask
-          ? `${nextTask.time} ${nextTask.title}`
-          : pending > 0
-            ? `还有 ${pending} 项待完成`
-            : todayTasks.length > 0
-              ? '今天全部完成'
-              : '今天还没有安排';
+  const minutesUntilNext = nextTask ? timeToMinutes(nextTask.time) - nowMinutes : 0;
+  /** 胶囊里空间有限：一小时以内显示倒计时，更远的直接显示开始时间 */
+  const chipCountdown = nextTask
+    ? minutesUntilNext > 0 && minutesUntilNext < 60
+      ? formatCountdown(minutesUntilNext)
+      : nextTask.time
+    : '';
+  /** 事项卡里空间更大，始终显示完整的倒计时 */
+  const heroCountdown = nextTask ? formatCountdown(minutesUntilNext) : null;
 
-  const secondary = notification
-    ? 'Verbot 提醒'
-    : focus
-      ? focusClock
-      : dueTask
-        ? '该开始了'
-        : nextTask
-          ? formatCountdown(timeToMinutes(nextTask.time) - nowMinutes)
-          : pending > 0
-            ? `${progress.done}/${progress.total} 已完成`
-            : todayTasks.length > 0
-              ? '🎉'
-              : '点击添加';
+  /** 此刻岛上最值得看的一件事：提醒 → 专注 → 到点 → 下一项 → 待完成 → 全部完成 → 还没有安排 */
+  const activity = activityFor({
+    notification,
+    focus: focus ? { taskId: focus.taskId, title: focus.title, clock: focusClock } : null,
+    dueTask,
+    nextTask,
+    countdown: chipCountdown,
+    pending,
+    progress,
+  });
+  const activityTask = activity.taskId ? (todayTasks.find((task) => task.id === activity.taskId) ?? null) : null;
+  /** 「接下来」列表：事项卡里那一项之外，今天尚未完成的任务 */
+  const upcoming = useMemo(
+    () => todayTasks.filter((task) => !task.completed && task.id !== activityTask?.id),
+    [todayTasks, activityTask],
+  );
+  const upcomingEmptyHint =
+    todayTasks.length === 0
+      ? '今天还没有任务'
+      : activityTask && !activityTask.completed
+        ? '这是今天最后一项待完成的任务'
+        : '今天的任务都已完成';
+
+  const todayWeather = weatherSummary?.days.find((day) => day.date === today) ?? weatherSummary?.days[0] ?? null;
+  const tomorrowWeather = weatherSummary?.days.find((day) => day.date === tomorrow) ?? null;
+  const tomorrowTasks = useMemo(
+    () => (tomorrow ? todayTasksOf(tasks, tomorrow) : []),
+    [tasks, tomorrow],
+  );
+  /** 顶栏右侧的天气位：有实况才显示 */
+  const weatherSpot = weatherSummary?.current
+    ? { current: weatherSummary.current, today: todayWeather ?? undefined }
+    : null;
+
+  const weekKeys = useMemo(() => (today ? recentKeys(today, 7) : []), [today]);
+  const weekBars = useMemo(() => weekCompletion(tasks, weekKeys), [tasks, weekKeys]);
 
   const handleToggleHabit = async (habit: HabitData) => {
     const checked = isHabitChecked(habit, today);
@@ -495,13 +731,44 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
     }
   };
 
-  const weekKeys = useMemo(() => recentKeys(today, 7), [today]);
-  const weekBars = useMemo(() => weekCompletion(tasks, weekKeys), [tasks, weekKeys]);
-  const weekDone = weekBars.reduce((sum, bar) => sum + bar.done, 0);
-  const weekTotal = weekBars.reduce((sum, bar) => sum + bar.total, 0);
+  const openToday = () => {
+    setActiveView('today');
+    setState('idle');
+    if (desktop) window.island?.openApp();
+  };
+
+  const askAi = () => {
+    setActiveView('today');
+    setState('idle');
+    if (desktop) {
+      window.island?.openApp();
+      return;
+    }
+    window.setTimeout(() => window.dispatchEvent(new Event('daymind:focus-chat')), 60);
+  };
 
   // 桌面壳未登录时只显示登录条，其余内容隐藏
+  const loggedOut = desktop && ready && !account;
   const showContent = !desktop || !ready || account !== null;
+  const shellTone = showContent ? activity.tone : null;
+
+  /** 面板里的操作。直接在渲染里生成：它们要读到此刻的输入与任务，缓存起来会用到过期的值 */
+  const panelActions: IslandPanelActions = {
+    onComplete: (task) => void toggleTask(task.id),
+    onAddTask: () => void handleAdd(),
+    onToggleHabit: (habit) => void handleToggleHabit(habit),
+    onStartFocus: (minutes) => {
+      if (nextTask) startFocus({ id: nextTask.id, title: nextTask.title }, minutes);
+    },
+    onStopFocus: stopFocus,
+    onDismissNotification: () => void handleDismissNotification(),
+    onAskAi: askAi,
+    onOpenToday: openToday,
+    onCollapse: () => setState('expanded'),
+    onToggleCenter: () => setCenterOpen((open) => !open),
+    onCloseCenter: closeCenter,
+    onDraftChange: setDraft,
+  };
 
   return (
     <div
@@ -513,481 +780,177 @@ export default function DynamicIsland({ desktop = false }: { desktop?: boolean }
       aria-live="polite"
     >
       <div
-        className="relative h-full w-full"
-        style={desktop ? undefined : { height: ISLAND_STATES.panel.height + 16 }}
+        className="absolute left-1/2 -translate-x-1/2"
+        style={{
+          top: desktop ? 12 : 8,
+          marginLeft: desktop ? 0 : offsetX,
+        }}
       >
-        <section
+        <motion.section
           ref={islandRef}
           data-testid="dynamic-island"
           role="region"
           aria-label="DayMind 灵动岛"
           tabIndex={0}
+          initial={reduce ? false : { width: BLOOM_WIDTH, opacity: 0 }}
+          animate={{ width: meta.width, height: meta.height, opacity: 1 }}
+          transition={reduce ? { duration: 0 } : ISLAND_SHELL_SPRING}
+          onAnimationComplete={handleShellSettled}
           onPointerEnter={handlePointerEnter}
           onPointerLeave={handlePointerLeave}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onLostPointerCapture={handleLostPointerCapture}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault();
-              if (state === 'idle' || state === 'hover') {
-                go(notifications.length > 0 ? 'panel' : lastOpenRef.current);
-              }
-            }
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            // 焦点在岛内的按钮或输入框上时，回车与空格属于那个控件，不能当成「展开岛」
+            if ((event.target as HTMLElement).closest('button, input, textarea, a, [role="button"]')) return;
+            event.preventDefault();
+            if (state === 'idle' || state === 'hover') openFromPill();
           }}
           style={{
-            width: meta.width,
-            height: meta.height,
-            borderRadius: state === 'idle' ? 21 : 24,
-            transform: desktop ? 'translateX(-50%)' : `translateX(calc(-50% + ${offsetX}px))`,
-            transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            borderRadius: ISLAND_RADIUS,
+            background: ISLAND_INK,
+            boxShadow: islandShellShadow(shellTone),
           }}
-          className={`dm-dark-surface pointer-events-auto absolute left-1/2 ${desktop ? 'top-3' : 'top-2'} flex origin-top flex-col overflow-hidden bg-[#0A0C10] text-white outline-none select-none ${
-            desktop
-              ? ''
-              : 'transition-[width,height,border-radius,box-shadow] duration-[420ms] motion-reduce:transition-none'
-          } focus-visible:ring-2 focus-visible:ring-blue-400/70 ${
+          className={`dm-dark-surface pointer-events-auto relative flex origin-top select-none flex-col overflow-hidden text-white outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5A6AF2] ${
             dragging ? 'cursor-grabbing' : 'cursor-pointer'
-          } ${
-            state === 'expanded' || state === 'panel'
-              ? 'shadow-[0_12px_32px_rgba(0,0,0,0.28)]'
-              : 'shadow-none'
           }`}
         >
-          {desktop && ready && !account && (
-            <div className="flex h-full items-center gap-2 px-4">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
-              <span className="truncate text-[13px] font-semibold">未登录 DayMind</span>
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  window.island?.openApp();
-                }}
-                className="ml-auto shrink-0 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-slate-900"
-              >
-                登录
-              </button>
-            </div>
-          )}
+          {loggedOut && <LoggedOutBar onLogin={() => window.island?.openApp()} />}
 
-          {showContent && state === 'idle' && (
-            <div className="flex h-full items-center gap-2 px-4 animate-in fade-in duration-150">
-              <span
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  notification || dueTask
-                    ? 'bg-amber-400 animate-pulse'
-                    : focus
-                      ? 'bg-blue-400 animate-pulse'
-                      : 'bg-emerald-400'
-                }`}
-              />
-              <span className="truncate text-[13px] font-semibold" title={`${headline} · ${secondary}`}>
-                {headline}
-              </span>
-              <span className="ml-auto shrink-0 text-[11px] font-medium text-white/60">{secondary}</span>
-            </div>
-          )}
-
-          {showContent && state === 'hover' && (
-            <div className="flex h-full items-center gap-3 px-4 animate-in fade-in slide-in-from-top-1 duration-150">
-              <div className="flex min-w-0 flex-col">
-                <span className="truncate text-[13px] font-semibold">{headline}</span>
-                <span className="max-w-[300px] truncate text-[10px] text-white/55">
-                  {notification?.body ||
-                    (todayTasks.length > 0
-                      ? `今日 ${progress.done}/${progress.total} · ${progress.percent}%`
-                      : '今天还没有任务')}
-                </span>
-              </div>
-              <div className="ml-auto flex items-center gap-2">
-                <div className="h-1.5 w-24 overflow-hidden rounded-full bg-white/15">
-                  <div
-                    className="h-full rounded-full bg-emerald-400 transition-[width] duration-300"
-                    style={{ width: `${progress.percent}%` }}
-                  />
-                </div>
-                <ChevronRight size={14} className="text-white/45" />
-              </div>
-            </div>
-          )}
-
-          {showContent && state === 'expanded' && (
-            <div className="flex h-full gap-4 px-5 py-3 animate-in fade-in slide-in-from-top-1 duration-150">
-              <div className="flex min-w-0 flex-1 flex-col justify-center">
-                <span className="text-[10px] font-bold tracking-wide text-white/45">
-                  {notification ? 'Verbot 提醒' : nextTask ? '接下来' : focus ? '专注中' : '今日状态'}
-                </span>
-                <span className="mt-1 truncate text-[15px] font-bold">
-                  {notification ? notification.title : focus ? focus.title : nextTask ? nextTask.title : headline}
-                </span>
-                <span className="mt-0.5 truncate text-[11px] text-white/55">
-                  {notification
-                    ? notification.body
-                    : focus
-                      ? `剩余 ${focusClock}`
-                      : nextTask
-                        ? `${nextTask.time} · ${formatCountdown(timeToMinutes(nextTask.time) - nowMinutes)}`
-                        : `${progress.done}/${progress.total} 已完成`}
-                </span>
-              </div>
-
-              <div className="hidden min-w-0 flex-[1.1] flex-col justify-center gap-1.5 border-l border-white/10 pl-4 lg:flex">
-                {todayTasks
-                  .filter((task) => !task.completed)
-                  .slice(0, 3)
-                  .map((task) => (
-                  <div key={task.id} className="flex items-center gap-2 text-[11px]">
-                    <span
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        task.completed
-                          ? 'bg-white/25'
-                          : task.priority === 'high'
-                            ? 'bg-rose-400'
-                            : 'bg-blue-400'
-                      }`}
-                    />
-                    <span className={`shrink-0 tabular-nums text-white/45 ${task.completed ? 'line-through' : ''}`}>
-                      {task.time}
-                    </span>
-                    <span className={`truncate ${task.completed ? 'text-white/35 line-through' : 'text-white/80'}`}>
-                      {task.title}
-                    </span>
-                  </div>
-                ))}
-                {todayTasks.length === 0 && (
-                  <span className="text-[11px] text-white/45">还没有任务，展开后可快速添加</span>
-                )}
-              </div>
-
-              <div className="flex shrink-0 flex-col items-end justify-center gap-2">
-                {nextTask && !focus && (
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      startFocus({ id: nextTask.id, title: nextTask.title }, 25);
-                    }}
-                    className="flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-slate-900 hover:bg-white/90"
-                  >
-                    <Play size={11} /> 专注 25 分钟
-                  </button>
-                )}
-                {uncheckedHabits.length > 0 && (
-                  <div className="flex items-center gap-1.5">
-                    {uncheckedHabits.slice(0, 3).map((habit) => (
+          {showContent && (
+            <>
+              <IslandTopRow
+                state={state}
+                now={now}
+                activity={activity}
+                focusProgress={focusRatio}
+                progress={progress}
+                weather={weatherSpot}
+                trailing={
+                  state === 'panel' && controlsShown ? (
+                    <motion.span
+                      key="panel-controls"
+                      initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ duration: 0.28, ease: EASE_OUT }}
+                      className="ml-1 flex shrink-0 items-center gap-1.5"
+                    >
+                      <NotificationBell
+                        data-testid="island-notifications"
+                        count={notifications.length}
+                        aria-pressed={centerOpen}
+                        onClick={(event) => {
+                          // preventDefault：点击只打开通知列表，不清空未读数（由列表里「全部已读」负责）
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setCenterOpen((open) => !open);
+                        }}
+                        className="size-8 border-transparent bg-white/10 text-white/70 hover:bg-white/[0.16] hover:text-white [&_svg]:size-4"
+                      />
                       <button
-                        key={habit.id}
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          void handleToggleHabit(habit);
+                          toggleLock();
                         }}
-                        className="rounded-full border border-white/20 px-2 py-1 text-[10px] text-white/75 hover:border-white/40 hover:bg-white/10"
-                        title={`打卡「${habit.name}」`}
-                      >
-                        {habit.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  data-testid="island-more"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    go('panel');
-                  }}
-                  className="flex items-center gap-0.5 text-[10px] font-bold text-white/55 hover:text-white"
-                >
-                  更多 <ChevronRight size={11} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {showContent && state === 'panel' && (
-            <div className="flex h-full flex-col animate-in fade-in duration-150">
-              <div className="flex items-center justify-between px-5 pt-3 pb-2">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-[13px] font-bold">今日</span>
-                  <span className="text-[11px] text-white/45">
-                    {today.slice(5).replace('-', '月')}日 · 完成 {progress.done}/{progress.total}
-                  </span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    data-testid="island-notifications"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setCenterOpen(true);
-                    }}
-                    aria-label={`通知中心${notifications.length > 0 ? `，${notifications.length} 条未读` : ''}`}
-                    className="relative rounded-lg p-1.5 text-white/45 transition-colors hover:bg-white/10 hover:text-white"
-                  >
-                    <BellRing size={14} />
-                    {notifications.length > 0 && (
-                      <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-none text-white">
-                        {notifications.length > 9 ? '9+' : notifications.length}
-                      </span>
-                    )}
-                  </button>
-                  <div className="h-1.5 w-32 overflow-hidden rounded-full bg-white/15">
-                    <div
-                      className="h-full rounded-full bg-emerald-400"
-                      style={{ width: `${progress.percent}%` }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toggleLock();
-                    }}
-                    aria-label={locked ? '解除锁定' : '锁定灵动岛'}
-                    className={`rounded-lg p-1.5 transition-colors ${
-                      locked ? 'bg-amber-400/20 text-amber-300' : 'text-white/45 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    {locked ? <Lock size={14} /> : <Unlock size={14} />}
-                  </button>
-                </div>
-              </div>
-
-              {notification && (
-                <div className="mx-5 mb-2 flex items-start gap-2 rounded-xl border border-amber-300/20 bg-amber-300/10 px-3 py-2">
-                  <BellRing size={14} className="mt-0.5 shrink-0 text-amber-300" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[11px] font-bold text-[#FDE68A]">{notification.title}</p>
-                    <p className="mt-0.5 line-clamp-2 text-[10px] leading-relaxed text-white/65">
-                      {notification.body}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void handleDismissNotification();
-                    }}
-                    disabled={dismissing}
-                    className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-white/80 hover:bg-white/20 disabled:opacity-50"
-                  >
-                    知道了
-                  </button>
-                </div>
-              )}
-
-              <div className="grid min-h-0 flex-1 grid-cols-[1.15fr_0.85fr] gap-4 px-5 pb-2">
-                <div className="flex min-h-0 flex-col">
-                  <span className="mb-1.5 text-[10px] font-bold tracking-wide text-white/40">今日任务</span>
-                  <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-                    {todayTasks.length === 0 && (
-                      <p className="py-6 text-center text-[11px] text-white/40">
-                        今天还没有安排，在下方快速添加一条
-                      </p>
-                    )}
-                    {todayTasks.map((task) => (
-                      <div
-                        key={task.id}
-                        className="group flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/5"
-                      >
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void toggleTask(task.id);
-                          }}
-                          aria-pressed={task.completed}
-                          aria-label={`${task.completed ? '取消完成' : '完成'} ${task.title}`}
-                          className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border transition-colors ${
-                            task.completed
-                              ? 'border-emerald-400 bg-emerald-400 text-slate-900'
-                              : 'border-white/30 text-transparent hover:border-white/60'
-                          }`}
-                        >
-                          <Check size={10} strokeWidth={3} />
-                        </button>
-                        <span className="w-10 shrink-0 text-[11px] tabular-nums text-white/40">{task.time}</span>
-                        <span
-                          className={`truncate text-[12px] ${
-                            task.completed ? 'text-white/35 line-through' : 'text-white/85'
-                          }`}
-                        >
-                          {task.title}
-                        </span>
-                        {task.priority === 'high' && !task.completed && (
-                          <span className="ml-auto shrink-0 rounded bg-rose-400/15 px-1.5 py-0.5 text-[9px] font-bold text-rose-300">
-                            重要
-                          </span>
+                        aria-label={locked ? '解除锁定' : '锁定灵动岛'}
+                        title={locked ? '解除锁定' : '锁定灵动岛'}
+                        className={cn(
+                          'grid size-8 place-items-center rounded-full transition-colors',
+                          locked
+                            ? 'bg-[#FFD60A]/20 text-[#FFD60A]'
+                            : 'bg-white/10 text-white/70 hover:bg-white/[0.16] hover:text-white',
                         )}
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="mt-2 flex items-center gap-2 rounded-xl bg-white/5 px-2 py-1.5">
-                    <Plus size={12} className="shrink-0 text-white/40" />
-                    <input
-                      value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
-                      onKeyDown={(event) => {
-                        event.stopPropagation();
-                        if (event.key === 'Enter') void handleAdd();
-                      }}
-                      onClick={(event) => event.stopPropagation()}
-                      placeholder="快速添加任务，回车保存"
-                      aria-label="快速添加任务"
-                      className="min-w-0 flex-1 bg-transparent text-[11px] text-white placeholder:text-white/35 focus:outline-none"
-                      maxLength={80}
-                    />
-                    <span className="shrink-0 text-[10px] text-white/30">{nextSlotTime(now ?? new Date())}</span>
-                  </div>
-                </div>
-
-                <div className="flex min-h-0 flex-col border-l border-white/10 pl-4">
-                  <span className="mb-1.5 text-[10px] font-bold tracking-wide text-white/40">习惯打卡</span>
-                  <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-                    {habits.length === 0 && (
-                      <p className="py-4 text-[11px] text-white/40">还没有设置习惯</p>
-                    )}
-                    {habits.slice(0, 5).map((habit) => {
-                      const checked = isHabitChecked(habit, today);
-                      return (
-                        <div key={habit.id} className="flex items-center gap-2 rounded-lg px-1 py-1 hover:bg-white/5">
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleToggleHabit(habit);
-                            }}
-                            disabled={habitBusy === habit.id}
-                            aria-pressed={checked}
-                            className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border transition-colors ${
-                              checked
-                                ? 'border-emerald-400 bg-emerald-400 text-slate-900'
-                                : 'border-white/30 text-transparent hover:border-white/60'
-                            }`}
-                          >
-                            <Check size={10} strokeWidth={3} />
-                          </button>
-                          <span className={`truncate text-[11px] ${checked ? 'text-white/45' : 'text-white/80'}`}>
-                            {habit.name}
-                          </span>
-                          <div className="ml-auto flex shrink-0 items-center gap-[3px]">
-                            {weekKeys.map((key) => (
-                              <span
-                                key={key}
-                                title={key}
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  habit.checks.includes(key) ? 'bg-emerald-400/80' : 'bg-white/15'
-                                }`}
-                              />
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-2">
-                    <div className="mb-1 flex items-center justify-between text-[10px] text-white/40">
-                      <span>近 7 天</span>
-                      <span>
-                        {weekDone}/{weekTotal} 完成
-                      </span>
-                    </div>
-                    <div className="flex h-9 items-end gap-1.5">
-                      {weekBars.map((bar) => (
-                        <div key={bar.key} className="flex min-w-0 flex-1 flex-col items-center gap-0.5" title={`${bar.key} ${bar.done}/${bar.total}`}>
-                          <div className="flex h-6 w-full items-end overflow-hidden rounded-[7px] bg-white/10">
-                            <div
-                              className="w-full rounded-[7px] bg-emerald-400/80 transition-[height] duration-300"
-                              style={{ height: `${bar.percent}%` }}
-                            />
-                          </div>
-                          <span className="text-[9px] text-white/35">{bar.label}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="mt-2 flex items-center justify-between rounded-xl bg-white/5 px-3 py-2 text-[11px]">
-                    <span className="flex items-center gap-1.5 text-white/50">
-                      <Clock3 size={12} /> 专注
-                    </span>
-                    {focus ? (
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          stopFocus();
-                        }}
-                        className="flex items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-[10px] font-bold text-white/80 hover:bg-white/20"
                       >
-                        <Square size={9} /> {focusClock} · 结束
+                        {locked ? <Lock size={14} /> : <Unlock size={14} />}
                       </button>
-                    ) : (
-                      <span className="text-white/35">未开始</span>
-                    )}
-                  </div>
-                </div>
-              </div>
+                    </motion.span>
+                  ) : null
+                }
+              />
 
-              <div className="flex items-center justify-between border-t border-white/10 px-5 py-2">
-                <span className="flex items-center gap-1 text-[10px] text-white/35">
-                  <Sparkles size={11} /> 拖动可移动 · Esc 收起
-                </span>
-                <div className="flex items-center gap-2">
-                  {error && (
-                    <span className="max-w-[180px] truncate text-[10px] text-rose-300" role="alert">
-                      {error}
-                    </span>
+              <div className="absolute inset-x-4 bottom-0 top-10">
+                <AnimatePresence initial={false}>
+                  {state === 'hover' && (
+                    <IslandSlot key="hover">
+                      <IslandHoverBody now={now} progress={progress} advice={weatherSummary?.advice ?? null} />
+                    </IslandSlot>
                   )}
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setActiveView('today');
-                      setState('idle');
-                      if (desktop) {
-                        window.island?.openApp();
-                        return;
-                      }
-                      window.setTimeout(() => window.dispatchEvent(new Event('daymind:focus-chat')), 60);
-                    }}
-                    className="flex items-center gap-1 rounded-full border border-white/20 px-3 py-1.5 text-[11px] font-semibold text-white/80 hover:bg-white/10"
-                  >
-                    <Sparkles size={11} /> 问 AI
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setActiveView('today');
-                      setState('idle');
-                      if (desktop) window.island?.openApp();
-                    }}
-                    className="rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-slate-900 hover:bg-white/90"
-                  >
-                    打开今日计划
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setState('expanded');
-                    }}
-                    className="rounded-full border border-white/20 px-3 py-1.5 text-[11px] font-semibold text-white/70 hover:bg-white/10"
-                  >
-                    收起
-                  </button>
-                </div>
+                  {state === 'expanded' && (
+                    <IslandSlot key="expanded" className="pb-3 pt-1">
+                      <IslandExpandedBody
+                        activity={activity}
+                        countdown={heroCountdown}
+                        task={activityTask}
+                        upcoming={upcoming}
+                        emptyHint={upcomingEmptyHint}
+                        progress={progress}
+                        habits={uncheckedHabits}
+                        habitBusy={habitBusy}
+                        notification={notification}
+                        dismissing={dismissing}
+                        focusProgress={focusRatio}
+                        onComplete={(task) => void toggleTask(task.id)}
+                        onStartFocus={(task) => startFocus({ id: task.id, title: task.title }, 25)}
+                        onStopFocus={stopFocus}
+                        onToggleHabit={(habit) => void handleToggleHabit(habit)}
+                        onDismissNotification={() => void handleDismissNotification()}
+                        onOpenPanel={() => go('panel')}
+                        onAddTask={() => {
+                          setFocusQuickAdd(true);
+                          go('panel');
+                        }}
+                      />
+                    </IslandSlot>
+                  )}
+                  {state === 'panel' && (
+                    <IslandSlot key="panel" className="pb-3 pt-1">
+                      <IslandPanelBody
+                        now={now}
+                        today={today}
+                        todayTasks={todayTasks}
+                        tomorrowTasks={tomorrowTasks}
+                        nextTask={nextTask}
+                        progress={progress}
+                        weekKeys={weekKeys}
+                        weekBars={weekBars}
+                        habits={habits}
+                        habitBusy={habitBusy}
+                        activity={activity}
+                        countdown={heroCountdown}
+                        task={activityTask}
+                        focusProgress={focusRatio}
+                        notification={notification}
+                        dismissing={dismissing}
+                        weather={
+                          weatherSummary
+                            ? {
+                                city: weatherSummary.city,
+                                current: weatherSummary.current,
+                                today: todayWeather,
+                                tomorrow: tomorrowWeather,
+                                advice: weatherSummary.advice,
+                              }
+                            : null
+                        }
+                        draft={draft}
+                        adding={adding}
+                        slotTime={nextSlotTime(now ?? new Date())}
+                        error={error}
+                        centerOpen={centerOpen}
+                        focusQuickAdd={focusQuickAdd}
+                        actions={panelActions}
+                      />
+                    </IslandSlot>
+                  )}
+                </AnimatePresence>
               </div>
-            </div>
+            </>
           )}
-        </section>
-
-        {centerOpen && <NotificationCenter onClose={() => setCenterOpen(false)} />}
+        </motion.section>
       </div>
     </div>
   );

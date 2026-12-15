@@ -1,9 +1,10 @@
 'use client';
 import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Check, ClipboardCopy, Plus } from 'lucide-react';
+import { Check, ClipboardCopy, Plus, Settings } from 'lucide-react';
 import ChatView from './views/ChatView';
 import FocusTimer from './FocusTimer';
+import MobileTabBar from './MobileTabBar';
 import RightPanel from './RightPanel';
 import Sidebar, { NAV_ITEMS } from './Sidebar';
 import TaskEditor from './TaskEditor';
@@ -111,7 +112,7 @@ export default function AppShell() {
   return (
     <div
       translate="no"
-      className="relative flex h-screen w-full gap-4 overflow-hidden bg-[var(--app-bg)] p-3 font-sans text-[var(--ink-body)] sm:p-4 md:gap-6 md:p-6"
+      className="relative flex h-dvh w-full flex-col gap-0 overflow-clip bg-[var(--app-bg)] p-0 font-sans text-[var(--ink-body)] md:h-screen md:flex-row md:gap-6 md:p-6"
     >
       {/* 晨光光斑：随主题切换，仅作背景装饰 */}
       <div
@@ -127,8 +128,8 @@ export default function AppShell() {
 
       <Sidebar />
 
-      <main className="relative z-10 flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-[40px] border border-[var(--line)] bg-[var(--surface)] shadow-lg backdrop-blur-3xl">
-        <header className="z-10 flex h-16 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--surface-soft)] px-4 backdrop-blur-md sm:gap-4 md:px-8">
+      <main className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] md:h-full md:rounded-[40px] md:border md:border-[var(--line)] md:shadow-lg md:backdrop-blur-3xl">
+        <header className="z-10 flex min-h-14 items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--surface-soft)] px-3 pt-[var(--dm-safe-top)] backdrop-blur-md md:h-16 md:min-h-0 md:gap-4 md:px-8 md:pt-0">
           <div
             aria-live="polite"
             className="flex min-w-0 items-center gap-2 font-bold text-[var(--ink-strong)]"
@@ -146,11 +147,10 @@ export default function AppShell() {
               </span>
             ) : (
               <div className="min-w-0">
-                <span className="truncate font-extrabold sm:hidden">DayMind</span>
-                <span className="hidden truncate text-sm font-extrabold text-[var(--ink-strong)] sm:block">
+                <span className="block truncate text-base font-extrabold leading-tight text-[var(--ink-strong)] md:text-sm">
                   {activeLabel}
                 </span>
-                <span className="mt-0.5 hidden truncate text-[10px] font-medium text-[var(--ink-muted)] sm:block">
+                <span className="mt-0.5 hidden truncate text-[10px] font-medium text-[var(--ink-muted)] md:block">
                   {ready ? '今天也要温柔对待自己 🌸' : '正在加载你的计划…'}
                 </span>
               </div>
@@ -170,34 +170,31 @@ export default function AppShell() {
             )}
             <button
               type="button"
+              onClick={() => setActiveView('settings')}
+              aria-label="系统设置"
+              title="系统设置"
+              aria-current={activeView === 'settings' ? 'page' : undefined}
+              className={`flex min-h-11 min-w-11 items-center justify-center rounded-xl transition-colors md:hidden ${
+                activeView === 'settings'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-[var(--accent)]'
+              }`}
+            >
+              <Settings size={20} />
+            </button>
+            <button
+              type="button"
               onClick={() => openTaskEditor()}
-              className="flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)] shadow-sm transition-[box-shadow,transform,opacity] duration-200 hover:opacity-90 hover:shadow-md active:scale-[0.97]"
+              aria-label="新建任务"
+              className="flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)] shadow-sm transition-[box-shadow,transform,opacity] duration-200 hover:opacity-90 hover:shadow-md active:scale-[0.97] md:min-h-0"
             >
               <Plus size={16} />
               <span className="hidden sm:inline">新建任务</span>
             </button>
-            <nav className="flex items-center gap-0.5 md:hidden" aria-label="移动端导航">
-              {NAV_ITEMS.map((item) => (
-                <button
-                  type="button"
-                  key={item.view}
-                  aria-label={item.label}
-                  aria-current={activeView === item.view ? 'page' : undefined}
-                  onClick={() => setActiveView(item.view)}
-                  className={`rounded-xl p-1.5 transition-colors ${
-                    activeView === item.view
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--accent)]'
-                  }`}
-                >
-                  {item.icon}
-                </button>
-              ))}
-            </nav>
           </div>
         </header>
 
-        <div className="flex flex-1 flex-col overflow-hidden">
+        <div className="flex flex-1 flex-col overflow-hidden pb-[var(--dm-tabbar-total)] md:pb-0">
           <div
             className={
               activeView === 'today'
@@ -235,6 +232,7 @@ export default function AppShell() {
         </div>
       </main>
 
+      <MobileTabBar />
       <RightPanel />
       <TaskEditor />
       <ReminderWatcher />

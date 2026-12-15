@@ -1,6 +1,6 @@
 // app/store/slices/authSlice.ts
 import type { StateCreator } from 'zustand';
-import { logoutAccount, requestState } from '../../../lib/api';
+import { ApiError, logoutAccount, requestState } from '../../../lib/api';
 import type { AppState, AuthSlice } from '../types';
 import { GREETING } from './chatSlice';
 
@@ -25,6 +25,8 @@ export const createAuthSlice: StateCreator<AppState, [], [], AuthSlice> = (set) 
       set({
         ready: true,
         loadError: error instanceof Error ? error.message : '加载数据失败',
+        // 会话失效时同步清掉账号：灵动岛悬浮窗不会跳转登录页，靠 account 是否为空切换「未登录」提示
+        ...(error instanceof ApiError && error.status === 401 ? { account: null } : {}),
       });
     }
   },

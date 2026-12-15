@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+/* beUI 组件的语义令牌与工具类：取值映射到下方的 Aurora 令牌，不覆盖既有主题 */
+@import "./beui-theme.css";
 
 /* 深色模式改为由 .dark 类驱动（Tailwind 4 默认跟随系统媒体查询，这里显式覆盖） */
 @custom-variant dark (&:where(.dark, .dark *));
@@ -54,6 +56,12 @@
   --heat-2: #93c5fd;
   --heat-3: #3b82f6;
   --heat-4: #1d4ed8;
+
+  /* 移动端安全区与 Tab Bar 尺寸：env() 缺省时回退 0px，桌面端因此完全无影响 */
+  --dm-safe-top: env(safe-area-inset-top, 0px);
+  --dm-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --dm-tabbar-h: 3.5rem;
+  --dm-tabbar-total: calc(var(--dm-tabbar-h) + var(--dm-safe-bottom));
 }
 
 .dark {
@@ -297,5 +305,88 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+/*
+ * ============================================================================
+ * 移动端基础层：安全区、底部 Tab Bar、Bottom Sheet。
+ * 仅在 <768px 由组件按需使用（配合 Tailwind md:hidden），桌面布局不受影响。
+ * ============================================================================
+ */
+
+.dm-tabbar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 40;
+  padding-bottom: var(--dm-safe-bottom);
+  background: color-mix(in srgb, var(--surface-strong) 82%, transparent);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  border-top: 1px solid var(--line);
+}
+
+.dm-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(15 23 42 / 0.45);
+}
+
+/* 布局方式（flex flex-col）写在元素的工具类上：这里未分层的 display 会压过 md:hidden，
+   导致桌面端也显示抽屉 */
+.dm-sheet {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 50;
+  max-height: 85dvh;
+  border-radius: 28px 28px 0 0;
+  background: var(--surface-strong);
+  padding-bottom: max(1rem, var(--dm-safe-bottom));
+  animation: dm-sheet-up 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes dm-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.dm-sheet-grabber {
+  width: 2.5rem;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--line);
+  margin-inline: auto;
+}
+
+/* 系统关闭「透明度/模糊」时，半透明底与毛玻璃回退为不透明实底，保证可读性 */
+@media (prefers-reduced-transparency: reduce) {
+  .dm-tabbar {
+    background: var(--surface-strong);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/*
+ * 移动端全局兜底：去掉点击高亮与纵向 overscroll 回弹；
+ * 输入控件字号不小于 16px，避免 iOS 聚焦时自动放大页面。
+ */
+@media (max-width: 767px) {
+  html,
+  body {
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
   }
 }

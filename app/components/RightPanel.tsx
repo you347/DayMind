@@ -8,6 +8,9 @@ import { REPEAT_LABEL } from '../../lib/repeat';
 const RING_RADIUS = 52;
 const RING_CIRC = 2 * Math.PI * RING_RADIUS;
 
+/** 右栏常驻所需的最小窗口宽度（与下方 aside 的 2xl 断点一致）；点击任务的行为随它切换 */
+export const DETAIL_RAIL_MIN_WIDTH = 1536;
+
 function WidgetCard({ children }: { children: ReactNode }) {
   return (
     <div className="bg-white/50 backdrop-blur-xl border border-white/60 shadow-sm rounded-[32px] p-6 mb-6">
@@ -33,7 +36,8 @@ export default function RightPanel() {
   const doneCount = todayTasks.filter((task) => task.completed).length;
 
   return (
-    <aside className="hidden xl:block relative w-[320px] h-full shrink-0 z-20 overflow-hidden">
+    // 右栏只在窗口足够宽（≥1536px）时常驻；更窄的窗口里由今日视图顶部的概览条承接能量与进度
+    <aside className="hidden 2xl:block relative w-[320px] h-full shrink-0 z-20 overflow-hidden">
       <div
         inert={!!selectedTask}
         className={`absolute inset-0 transition-all duration-500 ${

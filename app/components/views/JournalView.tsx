@@ -35,7 +35,8 @@ function dateHeadline(date: string, today: string): string {
 }
 
 export default function JournalView() {
-  const [date, setDate] = useState(() => todayKey());
+  // 命令面板搜索跳转过来时，直接以目标日期作为初始日期，避免先加载今天再切一次
+  const [date, setDate] = useState(() => useAppStore.getState().journalTargetDate ?? todayKey());
   const [content, setContent] = useState('');
   const [mood, setMood] = useState<Mood | null>(null);
   const [energy, setEnergy] = useState(75);
@@ -134,26 +135,47 @@ export default function JournalView() {
   }, []);
 
   /** 切日期前先把未保存的内容写一次，保存失败就不切走，避免丢字 */
-  const goToDate = async (next: string) => {
-    if (next === date || switching || saving || loading) return;
-    setSwitching(true);
-    try {
-      if (dirty && !(await persist(date, { content, mood, energy }))) return;
-      // 先清空当前正文，等目标日期的数据回来再填，避免短暂串写
-      setContent('');
-      setMood(null);
-      setEnergy(50);
-      setBaseline({ content: '', mood: null, energy: 50 });
-      setDate(next);
-    } finally {
-      setSwitching(false);
-    }
-  };
+  const goToDate = useCallback(
+    async (next: string) => {
+      if (next === date || switching || saving || loading) return;
+      setSwitching(true);
+      try {
+        if (dirty && !(await persist(date, { content, mood, energy }))) return;
+        // 先清空当前正文，等目标日期的数据回来再填，避免短暂串写
+        setContent('');
+        setMood(null);
+        setEnergy(50);
+        setBaseline({ content: '', mood: null, energy: 50 });
+        setDate(next);
+      } finally {
+        setSwitching(false);
+      }
+    },
+    [date, switching, saving, loading, dirty, persist, content, mood, energy],
+  );
 
   const handleSave = () => {
     if (saving || switching || loading) return;
     void persist(date, { content, mood, energy });
   };
+
+  // 命令面板请求打开某一天的日记。
+  // 视图已经挂载时，通过订阅全局状态来切换日期：回调由状态变更触发，拿到的是最近一次渲染里的 goToDate；
+  // 挂载时已经直接采用目标日期的，只需要把请求清掉
+  useEffect(() => {
+    const initial = useAppStore.getState();
+    if (initial.journalTargetDate && initial.journalTargetDate === date) {
+      initial.clearJournalTargetDate();
+    }
+
+    const unsubscribe = useAppStore.subscribe((state, previous) => {
+      const target = state.journalTargetDate;
+      if (!target || target === previous.journalTargetDate) return;
+      state.clearJournalTargetDate();
+      void goToDate(target);
+    });
+    return unsubscribe;
+  }, [date, goToDate]);
 
   const headline = useMemo(() => dateHeadline(date, today), [date, today]);
   const isToday = date === today;
@@ -167,7 +189,7 @@ export default function JournalView() {
         : null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-5 p-6 sm:p-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-col gap-5 p-4 md:p-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <header className="flex items-end justify-between gap-4 flex-wrap">
         <div>
           <h2 className="text-2xl font-extrabold text-[var(--ink-strong)] flex items-center gap-2">
@@ -184,7 +206,7 @@ export default function JournalView() {
             aria-label="前一天"
             onClick={() => void goToDate(shiftDateKey(date, -1))}
             disabled={busy}
-            className="p-2 rounded-xl bg-white/70 border border-white text-slate-400 hover:text-blue-600 hover:bg-white transition-colors disabled:opacity-50"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center p-2 rounded-xl bg-white/70 border border-white text-slate-400 hover:text-blue-600 hover:bg-white transition-colors disabled:opacity-50 md:min-h-0 md:min-w-0"
           >
             <ChevronLeft size={18} />
           </button>
@@ -199,7 +221,7 @@ export default function JournalView() {
             aria-label="后一天"
             onClick={() => void goToDate(shiftDateKey(date, 1))}
             disabled={busy}
-            className="p-2 rounded-xl bg-white/70 border border-white text-slate-400 hover:text-blue-600 hover:bg-white transition-colors disabled:opacity-50"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center p-2 rounded-xl bg-white/70 border border-white text-slate-400 hover:text-blue-600 hover:bg-white transition-colors disabled:opacity-50 md:min-h-0 md:min-w-0"
           >
             <ChevronRight size={18} />
           </button>
@@ -207,7 +229,7 @@ export default function JournalView() {
             type="button"
             onClick={() => void goToDate(todayKey())}
             disabled={busy || isToday}
-            className="ml-1 text-xs font-bold px-4 py-2 rounded-xl bg-blue-600 text-[var(--on-accent)] hover:bg-blue-700 transition-colors disabled:bg-slate-200 disabled:text-slate-400"
+            className="ml-1 inline-flex min-h-11 items-center justify-center text-xs font-bold px-4 py-2 rounded-xl bg-blue-600 text-[var(--on-accent)] hover:bg-blue-700 transition-colors disabled:bg-slate-200 disabled:text-slate-400 md:min-h-0"
           >
             今天
           </button>
@@ -227,7 +249,7 @@ export default function JournalView() {
             disabled={loading}
             aria-busy={loading}
             placeholder="今天发生了什么？有什么想记住的？"
-            className="flex-1 min-h-[200px] w-full resize-none rounded-[20px] bg-white/70 border border-white px-5 py-4 text-sm leading-7 text-slate-700 outline-none focus:border-blue-300 focus:ring-2 focus:ring-blue-50 transition-colors placeholder:text-slate-300 disabled:opacity-60"
+            className="flex-1 min-h-[200px] w-full resize-none rounded-[20px] bg-white/70 border border-white px-5 py-4 text-base leading-7 text-slate-700 outline-none focus:border-blue-300 focus:ring-2 focus:ring-blue-50 transition-colors placeholder:text-slate-300 disabled:opacity-60 md:text-sm"
           />
           <div className="flex items-center justify-between gap-3 px-1">
             <span role="status" aria-live="polite" className="text-xs font-bold text-green-600 min-h-[16px]">
@@ -257,7 +279,7 @@ export default function JournalView() {
                   aria-pressed={active}
                   onClick={() => setMood(active ? null : value)}
                   disabled={loading}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all active:scale-95 disabled:opacity-50 ${
+                  className={`flex min-h-11 items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all active:scale-95 disabled:opacity-50 md:min-h-0 ${
                     active
                       ? 'bg-blue-600 text-[var(--on-accent)] border-blue-600 shadow-sm'
                       : 'bg-slate-50 text-slate-500 border-slate-100 hover:bg-white hover:border-blue-200'
@@ -291,7 +313,7 @@ export default function JournalView() {
           />
         </div>
 
-        <div className="flex items-center justify-between gap-3 pt-1">
+        <div className="flex flex-col items-stretch gap-3 pt-1 md:flex-row md:items-center md:justify-between">
           <p role="alert" className="text-xs font-bold text-rose-500 min-h-[16px]">
             {activeError ?? ''}
           </p>
@@ -299,7 +321,7 @@ export default function JournalView() {
             type="button"
             onClick={handleSave}
             disabled={busy}
-            className="flex items-center gap-1.5 bg-blue-600 text-[var(--on-accent)] text-xs font-bold px-5 py-2.5 rounded-xl hover:bg-blue-700 transition-colors disabled:opacity-50"
+            className="flex min-h-11 w-full items-center justify-center gap-1.5 bg-blue-600 text-[var(--on-accent)] text-xs font-bold px-5 py-2.5 rounded-xl hover:bg-blue-700 transition-colors disabled:opacity-50 md:min-h-0 md:w-auto"
           >
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
             {saving ? '保存中…' : '保存日记'}

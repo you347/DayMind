@@ -21,24 +21,39 @@ test.describe('灵动岛', () => {
 
     const island = page.getByTestId('dynamic-island');
     await expect(island).toBeVisible();
-    // idle 态是 260×42 的胶囊
-    const idleBox = await island.boundingBox();
-    expect(Math.round(idleBox?.width ?? 0)).toBe(260);
-    expect(Math.round(idleBox?.height ?? 0)).toBe(42);
+    const sizeOf = async () => {
+      const box = await island.boundingBox();
+      return `${Math.round(box?.width ?? 0)}x${Math.round(box?.height ?? 0)}`;
+    };
 
-    // 点击展开到 860×150
+    // idle 态是 420×48 的胶囊：左侧常驻时钟，中间是此刻的事项，右侧是天气。
+    // 首次出现时会从一个 iPhone 胶囊的大小舒展开来，所以尺寸要等形变结束后再核对
+    await expect.poll(sizeOf).toBe('420x48');
+    // 待机态常驻时钟，任何时刻都应显示 HH:mm。
+    // 数字翻动组件会为每个字符渲染占位与动效副本，只有 .sr-only 那一份是干净的文本
+    const clock = page.getByTestId('island-clock');
+    await expect(clock.locator('.sr-only')).toHaveText(/^\d{2}:\d{2}$/);
+    await expect(clock).toBeVisible();
+
+    // 悬停：多出日期、出行建议与今日进度；移开后回落为待机胶囊
+    const idleBox = await island.boundingBox();
+    await page.mouse.move((idleBox?.x ?? 0) + 210, (idleBox?.y ?? 0) + 20);
+    await expect.poll(sizeOf).toBe('620x84');
+    await page.mouse.move(1180, 680);
+    await expect.poll(sizeOf).toBe('420x48');
+
+    // 点击展开到 880×184：事项卡 + 接下来的任务
     await island.click();
     await expect(page.getByTestId('island-more')).toBeVisible();
-    await expect
-      .poll(async () => Math.round((await island.boundingBox())?.width ?? 0))
-      .toBe(860);
+    await expect.poll(sizeOf).toBe('880x184');
 
-    // 更多 → 面板 860×400
+    // 更多 → 面板 940×440（三栏：任务 / 习惯与专注 / 时钟、天气与明日）
     await page.getByTestId('island-more').click();
     await expect(page.getByText('今日任务')).toBeVisible();
+    await expect(page.getByText('明日')).toBeVisible();
     await expect
       .poll(async () => Math.round((await island.boundingBox())?.height ?? 0))
-      .toBe(400);
+      .toBe(440);
 
     // 面板是主动点开的：鼠标移到岛外不应自动收起（输入任务时不会闪回）
     await page.mouse.move(1180, 680);
@@ -46,7 +61,7 @@ test.describe('灵动岛', () => {
     await expect(page.getByText('今日任务')).toBeVisible();
     await expect
       .poll(async () => Math.round((await island.boundingBox())?.height ?? 0))
-      .toBe(400);
+      .toBe(440);
 
     // 点击外部才收起；再次点击岛直接回到面板（记住上次层级）
     await page.mouse.click(1180, 680);
@@ -60,7 +75,7 @@ test.describe('灵动岛', () => {
     await expect(page.getByText('今日任务')).toBeVisible();
     await expect
       .poll(async () => Math.round((await island.boundingBox())?.height ?? 0))
-      .toBe(400);
+      .toBe(440);
 
     // 点击外部才收起；再次点击岛直接回到面板（记住上次层级）
     await page.mouse.click(1180, 680);
@@ -73,9 +88,7 @@ test.describe('灵动岛', () => {
     await expect(page.getByText('今日任务')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
-    await expect
-      .poll(async () => Math.round((await island.boundingBox())?.width ?? 0))
-      .toBe(260);
+    await expect.poll(sizeOf).toBe('420x48');
   });
 
   test('Bearer Key 创建通知后灵动岛展示并可标记已读', async ({ page, request }) => {

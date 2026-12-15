@@ -101,6 +101,22 @@ export interface WeatherDay {
 }
 
 /** GET /api/weather 的返回；天气不可用时不可用字段为 false，前端静默隐藏 */
+/** 实时天气（数据源未返回实况时整体为 null） */
+export interface WeatherCurrent {
+  /** 当前气温（℃） */
+  temperature: number;
+  /** 体感温度（℃） */
+  feelsLike: number;
+  kind: WeatherKind;
+  condition: string;
+  /** 当前是否为白天 */
+  isDay: boolean;
+  /** 相对湿度（0-100）；数据源未提供时为 null */
+  humidity: number | null;
+  /** 风速（km/h）；数据源未提供时为 null */
+  windSpeed: number | null;
+}
+
 export type WeatherSummary =
   | {
       available: true;
@@ -109,6 +125,8 @@ export type WeatherSummary =
       source: 'open-meteo' | 'wttr.in';
       days: WeatherDay[];
       advice: string;
+      /** 当前实况；预报可用但实况缺失时为 null，界面需自行降级 */
+      current: WeatherCurrent | null;
       fetchedAt: string;
     }
   | {
@@ -259,6 +277,22 @@ export interface JournalEntryData {
   mood: Mood | null;
   energy: number | null;
   updatedAt: string;
+}
+
+/** 命令面板全局搜索的一条日记结果：只带命中片段，不带全文 */
+export interface JournalSearchHit {
+  date: string;
+  mood: Mood | null;
+  /** 命中位置附近的一段正文 */
+  snippet: string;
+}
+
+/** 命令面板全局搜索的结果：任务、习惯、日记、目标各最多若干条 */
+export interface SearchResult {
+  tasks: Pick<TaskData, 'id' | 'title' | 'date' | 'time' | 'completed'>[];
+  habits: Pick<HabitData, 'id' | 'name' | 'color'>[];
+  journal: JournalSearchHit[];
+  goals: Pick<GoalData, 'id' | 'title' | 'status'>[];
 }
 
 export type GoalStatus = 'active' | 'done' | 'archived';

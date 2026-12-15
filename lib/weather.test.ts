@@ -19,9 +19,29 @@ const FORECAST = {
     temperature_2m_min: [8.2, 7.4],
     precipitation_probability_max: [80, 5],
   },
+  current: {
+    time: '2026-11-16T14:00',
+    temperature_2m: 12.4,
+    relative_humidity_2m: 72,
+    apparent_temperature: 10.6,
+    is_day: 1,
+    precipitation: 0,
+    weather_code: 61,
+    wind_speed_10m: 9.8,
+  },
 };
 
 const WTTR = {
+  current_condition: [
+    {
+      temp_C: '6',
+      FeelsLikeC: '4',
+      humidity: '88',
+      windspeedKmph: '12',
+      weatherCode: '293',
+      observation_time: '09:00 PM',
+    },
+  ],
   weather: [
     {
       date: '2026-11-16',
@@ -122,6 +142,17 @@ describe('fetchWeather', () => {
       precipitationProbability: 80,
     });
     expect(summary.advice).toContain('室内');
+    // 灵动岛待机态要显示实时温度：请求里必须带上 current，并把实况映射出来
+    expect(String(fetchImpl.mock.calls[1][0])).toContain('current=temperature_2m');
+    expect(summary.current).toEqual({
+      temperature: 12,
+      feelsLike: 11,
+      kind: 'rain',
+      condition: '小雨',
+      isDay: true,
+      humidity: 72,
+      windSpeed: 9.8,
+    });
   });
 
   it('主源失败时自动回退 wttr.in', async () => {
@@ -149,6 +180,16 @@ describe('fetchWeather', () => {
       precipitationProbability: 60,
     });
     expect(fetchImpl).toHaveBeenCalledTimes(3);
+    // 备用源同样给出实况；wttr.in 没有白天标记，按观测地时间 21:00 判定为夜间
+    expect(summary.current).toEqual({
+      temperature: 6,
+      feelsLike: 4,
+      kind: 'rain',
+      condition: '小雨',
+      isDay: false,
+      humidity: 88,
+      windSpeed: 12,
+    });
   });
 
   it('城市不存在时优雅降级', async () => {
@@ -181,6 +222,21 @@ describe('fetchWeather', () => {
     expect(first.available).toBe(true);
     expect(second.available).toBe(true);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('数据源没有实况时 current 为 null，但逐日预报照常可用', async () => {
+    const forecastOnly = { daily: FORECAST.daily };
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      return jsonResponse(url.includes('geocoding-api') ? GEOCODE : forecastOnly);
+    });
+
+    const summary = await fetchWeather('北京', fetchImpl as unknown as typeof fetch);
+
+    expect(summary.available).toBe(true);
+    if (!summary.available) return;
+    expect(summary.current).toBeNull();
+    expect(summary.days).toHaveLength(2);
   });
 
   it('缓存未命中时合并同一城市的并发请求', async () => {
