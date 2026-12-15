@@ -15,6 +15,8 @@
  *   npm run dist:desktop      # 完整打包 Windows 安装包
  */
 import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const SKIP_INSTALLER = process.argv.includes('--no-installer');
 
@@ -25,6 +27,18 @@ function run(command, env = {}) {
     shell: true,
     env: { ...process.env, ...env },
   });
+}
+
+// desktop/node_modules 下可能残留指向仓库根目录的自身符号链接（桌面依赖安装时生成），
+// Turbopack 扫描到这种自引用会报 infinite loop，打包前先清理掉
+const selfLink = path.join(process.cwd(), 'desktop', 'node_modules', 'daymind-agent');
+try {
+  if (fs.lstatSync(selfLink).isSymbolicLink()) {
+    fs.unlinkSync(selfLink);
+    console.log('[package-desktop] 已清理 desktop/node_modules/daymind-agent 符号链接');
+  }
+} catch {
+  // 不存在时忽略
 }
 
 let failed = false;
