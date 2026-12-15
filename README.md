@@ -624,7 +624,7 @@ Key 在设置页「智能体接入」创建，建议用 `write` scope；`read` s
 - **重复任务按 30 天展开**：不是循环规则 + 例外模型；编辑单条只影响当天，暂不支持整组编辑。
 - **后台提醒依赖服务端进程**：配置 `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` 且 DayMind 服务（Node 进程）持续运行后，服务端每 20 秒扫描任务到点提醒与分段追提醒；浏览器需支持 Push API 并授权通知（Chrome/Edge 桌面、安装为 PWA 的浏览器；iOS Safari 需添加到主屏幕），补发窗口为 15 分钟（分段节点 10 分钟），过期不轰炸。
 - **Electron 桌面壳通知**：主进程每 10 秒轮询 `DesktopNotification` 队列并弹系统原生通知，主窗口关闭但壳在托盘运行时仍可提醒；完全退出桌面壳后不再提醒（未做开机自启/常驻服务）。
-- **安装包与数据库**：远程版本的内嵌服务按 SQLite 模板库打包，当前分支已切换到 PostgreSQL，安装包需外部 PostgreSQL（或另行改回 SQLite 打包链路）。
+- **安装包与数据库（独立 SQLite 链路）**：主项目开发/部署使用 PostgreSQL，桌面安装包单独保留 SQLite 版本：`npm run dist:desktop` 会临时用 `prisma/sqlite/schema.prisma` + `prisma/sqlite/migrations` 生成 SQLite Prisma Client 与模板库，构建 standalone 并打包后自动恢复 PostgreSQL Client 与构建产物；`npm run prepare:desktop` 只准备载荷不调用 electron-builder。SQLite 迁移在远程历史上追加了推送订阅、分段投递与桌面通知队列表，旧安装包数据可平滑升级。
 - **PWA 安装入口只在生产环境出现**：开发环境不注册 Service Worker，`beforeinstallprompt` 不会触发；Service Worker 只缓存 `/_next/static` 与图标，不支持离线读写数据。
 - **任务快照仍是整包下发**：默认窗口为「今天 -180 天 ~ 今天 +60 天 + 全部未完成任务」，`?window=all` 可拉全量；窗口内仍是一次性返回，尚未做分页。
 - **通知没有推送通道**：通知中心只展示库中最近 30 条并维护已读状态，新通知依赖页面打开与现有业务写入，没有 Web Push 或后台提醒。

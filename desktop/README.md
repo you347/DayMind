@@ -95,6 +95,27 @@ DAYMIND_SMOKE_TOKEN=<token> npm run smoke
 | `DAYMIND_OPEN_APP` | 空 | 设为 `1` 时启动即打开主窗（首次登录方便） |
 | `DAYMIND_SMOKE_TOKEN` | 空 | 冒烟模式注入的会话 token |
 
+
+## 打包 Windows 安装包（SQLite 专用链路）
+
+安装包是自包含的：内嵌 Next 服务的数据落在用户目录的 SQLite 文件中，不依赖本机 PostgreSQL / Redis。
+主项目仍以 PostgreSQL 为默认开发数据源，打包流程在 `daymind-agent` 目录执行时会自动临时切换：
+
+```bash
+cd ..                    # 回到 daymind-agent
+npm run prepare:desktop  # 只生成 SQLite 载荷与模板库（不调用 electron-builder），用于验证
+npm run dist:desktop     # 完整构建 SQLite standalone + 模板库 + electron-builder 安装包
+```
+
+流程说明：
+
+1. `prisma/sqlite/schema.prisma` 与 `prisma/sqlite/migrations/` 是打包专用 SQLite schema 与迁移历史
+   （已包含推送订阅、分段提醒投递、桌面通知队列等新表）；
+2. `scripts/package-desktop-sqlite.mjs` 临时生成 SQLite Prisma Client → `next build` → `prepare-desktop.mjs`
+   用 SQLite 迁移生成 `build/desktop-payload/template/daymind.db` → 可选 electron-builder；
+3. 结束后无论成功失败都会重新生成 PostgreSQL Client 并重跑正常构建，避免影响主项目 `npm run start:local`；
+4. 打包产物的内嵌服务由 `desktop/server.js` 以用户目录 SQLite 文件启动，首次运行从模板库复制空库。
+
 ## 已知限制
 
 - 未做开机自启（需要时再加 `app.setLoginItemSettings`）；托盘已提供「打开 DayMind / 显示隐藏岛 / 退出」；

@@ -27,8 +27,9 @@
     "dev:session": "node scripts/dev-session.mjs",
     "desktop": "npm --prefix desktop start",
     "desktop:smoke": "npm --prefix desktop run smoke",
-    "prepare:desktop": "node scripts/prepare-desktop.mjs",
-    "dist:desktop": "npm run build && npm run prepare:desktop && npm --prefix desktop run dist"
+    "prepare:desktop": "node scripts/package-desktop-sqlite.mjs --no-installer",
+    "dist:desktop": "node scripts/package-desktop-sqlite.mjs",
+    "prepare:desktop:payload": "node scripts/prepare-desktop.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

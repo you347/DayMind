@@ -2,7 +2,8 @@
 /**
  * 打包桌面安装包前的准备：
  * 1. 把 .next/static 与 public 并进 standalone 产物（Next 不会自动复制）；
- * 2. 生成一份已应用全部迁移的空数据库作为首次启动模板；
+ * 2. 用 SQLite 专用 schema（prisma/sqlite）生成已应用全部迁移的空数据库作为首次启动模板；
+ *    主项目开发/部署仍使用 PostgreSQL（prisma/schema.prisma），本脚本只服务桌面安装包链路；
  * 3. 校验 Prisma 查询引擎确实被追踪进 standalone；
  * 4. 组装 build/desktop-payload：electron-builder 会过滤拷贝源根部的 node_modules，
  *    因此把服务放在子目录 app/ 下再整体作为 extraResources。
@@ -17,6 +18,7 @@ const buildDir = path.join(root, 'build');
 const payloadDir = path.join(buildDir, 'desktop-payload');
 const payloadApp = path.join(payloadDir, 'app');
 const templateDb = path.join(buildDir, 'daymind-template.db');
+const sqliteSchema = path.join(root, 'prisma', 'sqlite', 'schema.prisma');
 
 function copyDir(from, to) {
   fs.rmSync(to, { recursive: true, force: true });
@@ -35,7 +37,7 @@ console.log('[prepare] 已复制 static 与 public 到 standalone');
 
 fs.mkdirSync(buildDir, { recursive: true });
 fs.rmSync(templateDb, { force: true });
-execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+execFileSync('npx', ['prisma', 'migrate', 'deploy', '--schema', sqliteSchema], {
   cwd: root,
   stdio: 'inherit',
   shell: true,
@@ -44,7 +46,7 @@ execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
     DATABASE_URL: `file:${templateDb.replace(/\\/g, '/')}`,
   },
 });
-console.log(`[prepare] 模板库已生成：${templateDb}`);
+console.log(`[prepare] SQLite 模板库已生成：${templateDb}`);
 
 const engineDir = path.join(standalone, 'node_modules', '.prisma', 'client');
 const engines = fs.existsSync(engineDir)
