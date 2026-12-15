@@ -581,3 +581,26 @@ export const templateApplySchema = z.object({
   id: z.string().trim().min(1).max(40),
   startDate: dateKeySchema.optional(),
 });
+
+/** Electron 桌面壳设备标识（本地随机 hex，持久化在用户数据目录） */
+export const desktopDeviceIdSchema = z
+  .string()
+  .regex(/^[a-f0-9]{16,64}$/i, '设备标识不合法');
+
+/** Web Push 订阅（PushSubscription.toJSON 的结构子集） */
+export const pushSubscriptionSchema = z.object({
+  endpoint: z
+    .string()
+    .url('推送地址不合法')
+    .max(2048)
+    .refine((value) => value.startsWith('https://'), '推送地址必须使用 https'),
+  keys: z.object({
+    p256dh: z.string().min(1).max(512),
+    auth: z.string().min(1).max(512),
+  }),
+});
+
+/** 取消 Web Push 订阅：只需要 endpoint */
+export const pushUnsubscribeSchema = z.object({
+  endpoint: z.string().url('推送地址不合法').max(2048),
+});

@@ -18,7 +18,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     return fail(403, 'KEY_SCOPE_FORBIDDEN', 'API Key 不能执行账号安全操作，请用浏览器登录');
   }
 
-  const rate = passwordLimiter.check(`password:${auth.user.id}`);
+  const rate = await passwordLimiter.check(`password:${auth.user.id}`);
   if (!rate.allowed) {
     return fail(429, 'RATE_LIMITED', `操作过于频繁，请 ${rate.retryAfter} 秒后再试`, {
       'Retry-After': String(rate.retryAfter),

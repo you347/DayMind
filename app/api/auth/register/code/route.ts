@@ -33,7 +33,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const { email, username } = parsed.data;
   const ip = getClientIp(request);
 
-  const ipRate = registerCodeIpLimiter.check(`register-code:ip:${ip}`);
+  const ipRate = await registerCodeIpLimiter.check(`register-code:ip:${ip}`);
   if (!ipRate.allowed) {
     return fail(
       429,
@@ -43,7 +43,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const emailRate = registerCodeEmailLimiter.check(`register-code:email:${email}`);
+  const emailRate = await registerCodeEmailLimiter.check(`register-code:email:${email}`);
   if (!emailRate.allowed) {
     return fail(
       429,

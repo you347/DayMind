@@ -26,7 +26,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
   const blocked = guardWrite(request);
   if (blocked) return respond(blocked);
 
-  const rate = captureLimiter.check(`inbox:${getClientIp(request)}`);
+  const rate = await captureLimiter.check(`inbox:${getClientIp(request)}`);
   if (!rate.allowed) {
     return respond(
       fail(429, 'RATE_LIMITED', '提交太频繁了，请过一分钟再试', {

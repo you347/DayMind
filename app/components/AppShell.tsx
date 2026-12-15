@@ -9,6 +9,7 @@ import RightPanel from './RightPanel';
 import Sidebar, { NAV_ITEMS } from './Sidebar';
 import TaskEditor from './TaskEditor';
 import ReminderWatcher from './ReminderWatcher';
+import PushSetup from './PushSetup';
 import CommandPalette from './CommandPalette';
 import ViewSkeleton from './ViewSkeleton';
 import { useAppStore } from '../store/useAppStore';
@@ -236,6 +237,7 @@ export default function AppShell() {
       <RightPanel />
       <TaskEditor />
       <ReminderWatcher />
+      <PushSetup />
       <FocusTimer />
       <CommandPalette />
     </div>

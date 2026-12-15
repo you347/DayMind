@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: daymind-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: daymind
+      POSTGRES_PASSWORD: daymind
+      POSTGRES_DB: daymind
+    ports:
+      # 本机 5432 已被占用时可设 POSTGRES_PORT=5433，并同步修改 DATABASE_URL
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - daymind_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U daymind -d daymind"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: daymind-redis
+    restart: unless-stopped
+    # 限流计数只需过期键，关闭 RDB/AOF 持久化避免无意义写盘
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  daymind_pgdata:

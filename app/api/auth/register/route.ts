@@ -16,7 +16,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (blocked) return blocked;
 
   const ip = getClientIp(request);
-  const rate = registerLimiter.check(`register:ip:${ip}`);
+  const rate = await registerLimiter.check(`register:ip:${ip}`);
   if (!rate.allowed) {
     return fail(429, 'RATE_LIMITED', `注册过于频繁，请 ${rate.retryAfter} 秒后再试`, {
       'Retry-After': String(rate.retryAfter),

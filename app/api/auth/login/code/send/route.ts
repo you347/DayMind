@@ -28,7 +28,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const { email } = parsed.data;
   const ip = getClientIp(request);
 
-  const ipRate = loginCodeIpLimiter.check(`login-code:ip:${ip}`);
+  const ipRate = await loginCodeIpLimiter.check(`login-code:ip:${ip}`);
   if (!ipRate.allowed) {
     return fail(
       429,
@@ -38,7 +38,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const emailRate = loginCodeEmailLimiter.check(`login-code:email:${email}`);
+  const emailRate = await loginCodeEmailLimiter.check(`login-code:email:${email}`);
   if (!emailRate.allowed) {
     return fail(
       429,

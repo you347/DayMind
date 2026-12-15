@@ -27,7 +27,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     return fail(503, 'MAIL_NOT_CONFIGURED', '邮件服务尚未配置，无法发送验证码');
   }
 
-  const rate = verifyEmailLimiter.check(`verify:${auth.user.id}`);
+  const rate = await verifyEmailLimiter.check(`verify:${auth.user.id}`);
   if (!rate.allowed) {
     return fail(429, 'RATE_LIMITED', `发送过于频繁，请 ${rate.retryAfter} 分钟后再试`, {
       'Retry-After': String(rate.retryAfter * 60),

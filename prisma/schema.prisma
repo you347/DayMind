@@ -4,7 +4,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -34,6 +34,7 @@ model User {
   goals          Goal[]
   notifications  Notification[]
   taskDeletions  TaskDeletion[]
+  pushSubscriptions PushSubscription[]
 }
 
 // 外部智能体接入凭证：只存令牌 SHA-256 摘要，明文仅在创建时返回一次
@@ -168,6 +169,7 @@ model Task {
   priority         String   @default("medium")
   estimatedMinutes Int?
   reminderAt       String? // ISO 时间字符串，由客户端按本地时区解释
+  reminderNotifiedFor String? // 服务端已推送过的 reminderAt 值（改期后不匹配会自动重新推送）
   source           String   @default("user")
   repeatRule       String   @default("none") // none | daily | weekdays | weekly，新建时展开为具体日期
   /// 固定时间的任务（课程、会议）不参与一键重排；手写任务默认 true，AI/模板/导入默认 false
@@ -178,6 +180,7 @@ model Task {
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   goal             Goal?    @relation(fields: [goalId], references: [id], onDelete: SetNull)
   subtasks         Subtask[]
+  chunkDeliveries  ChunkReminderDelivery[]
 
   @@index([userId, date])
   @@index([userId, goalId])
@@ -316,4 +319,49 @@ model AppMeta {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+// 推送订阅：webpush = 浏览器 PWA；desktop = Electron 桌面壳（通知写入 DesktopNotification 队列）
+model PushSubscription {
+  id            String    @id @default(cuid())
+  userId        String
+  kind          String    @default("webpush") // webpush | desktop
+  endpoint      String    @unique
+  p256dh        String    @default("")
+  auth          String    @default("")
+  userAgent     String?
+  createdAt     DateTime  @default(now())
+  lastSuccessAt DateTime?
+  failureCount  Int       @default(0)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notifications DesktopNotification[]
+
+  @@index([userId])
+}
+
+// 桌面壳通知队列：服务端调度器写入，Electron 主进程轮询拉取后弹原生通知
+model DesktopNotification {
+  id             String           @id @default(cuid())
+  userId         String
+  subscriptionId String
+  payload        String // JSON：title / body / tag / url / kind
+  createdAt      DateTime         @default(now())
+  deliveredAt    DateTime?
+  subscription   PushSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId, deliveredAt])
+  @@index([userId, deliveredAt])
+}
+
+// 分段追提醒的服务端投递记录：taskId + percent 唯一，作为多实例原子认领凭据
+model ChunkReminderDelivery {
+  id        String   @id @default(cuid())
+  taskId    String
+  userId    String
+  percent   Int
+  createdAt DateTime @default(now())
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, percent])
+  @@index([userId])
 }

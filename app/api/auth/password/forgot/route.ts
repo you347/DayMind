@@ -21,7 +21,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const ip = getClientIp(request);
-  const ipRate = forgotIpLimiter.check(`forgot:ip:${ip}`);
+  const ipRate = await forgotIpLimiter.check(`forgot:ip:${ip}`);
   if (!ipRate.allowed) {
     return fail(429, 'RATE_LIMITED', `请求过于频繁，请 ${ipRate.retryAfter} 秒后再试`, {
       'Retry-After': String(ipRate.retryAfter),
@@ -37,7 +37,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const email = parsed.data.email;
-  const emailRate = forgotEmailLimiter.check(`forgot:email:${email}`);
+  const emailRate = await forgotEmailLimiter.check(`forgot:email:${email}`);
   if (!emailRate.allowed) {
     return fail(429, 'RATE_LIMITED', `该邮箱请求过于频繁，请 ${emailRate.retryAfter} 秒后再试`, {
       'Retry-After': String(emailRate.retryAfter),

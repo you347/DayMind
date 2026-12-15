@@ -1740,7 +1740,7 @@ async function handleChat(request: Request, logger: RequestLogger): Promise<Resp
 
   const ip = getClientIp(request);
 
-  const rate = chatLimiter.check(`chat:${auth.user.id}:${ip}`);
+  const rate = await chatLimiter.check(`chat:${auth.user.id}:${ip}`);
   if (!rate.allowed) {
     log('warn', 'rate_limited', { userId: auth.user.id, ip, retryAfter: rate.retryAfter });
     return fail(429, 'RATE_LIMITED', `请求过于频繁，请 ${rate.retryAfter} 秒后再试`, {

@@ -16,7 +16,7 @@ export async function GET(request: Request): Promise<NextResponse> {
   const auth = await requireUser({ admin: true });
   if (!auth.user) return auth.response;
 
-  const rate = exportLimiter.check(`export:${auth.user.id}:${getClientIp(request)}`);
+  const rate = await exportLimiter.check(`export:${auth.user.id}:${getClientIp(request)}`);
   if (!rate.allowed) {
     return fail(429, 'RATE_LIMITED', `导出过于频繁，请 ${rate.retryAfter} 秒后再试`, {
       'Retry-After': String(rate.retryAfter),

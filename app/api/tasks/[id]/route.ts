@@ -38,7 +38,17 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
     if (data.duration !== undefined) data.duration = data.duration || null;
     if (data.location !== undefined) data.location = data.location || null;
     if (data.estimatedMinutes !== undefined) data.estimatedMinutes = data.estimatedMinutes ?? null;
-    if (data.reminderAt !== undefined) data.reminderAt = data.reminderAt ?? null;
+    if (data.reminderAt !== undefined) {
+      data.reminderAt = data.reminderAt ?? null;
+      // 提醒时间变了（或清空）后重置服务端推送标记，下一轮到点才能重新推送
+      const current = await prisma.task.findFirst({
+        where: { id, userId: auth.user.id },
+        select: { reminderAt: true },
+      });
+      if (current && current.reminderAt !== data.reminderAt) {
+        data.reminderNotifiedFor = null;
+      }
+    }
 
     // where 里带 userId：别人的任务会命中 P2025，对外统一 404，不泄露存在性
     const task = await prisma.task.update({
