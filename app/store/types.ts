@@ -9,6 +9,7 @@ import type {
   TaskData,
   TaskDraft,
   ViewType,
+  WeatherSummary,
 } from '../types';
 
 /** 任务编辑弹窗的开关状态与预填信息 */
@@ -27,10 +28,15 @@ export interface UiSlice {
   sending: boolean;
   /** 全局命令面板是否打开（Ctrl/Cmd+K） */
   commandOpen: boolean;
+  /** 请求日记视图打开的日期（命令面板搜索跳转用）；日记视图消费后清空 */
+  journalTargetDate: string | null;
   setActiveView: (view: ViewType) => void;
   selectTask: (id: string | null) => void;
   setSending: (sending: boolean) => void;
   setCommandOpen: (open: boolean) => void;
+  /** 切到日记视图并定位到某一天 */
+  openJournalDate: (date: string) => void;
+  clearJournalTargetDate: () => void;
 }
 
 /** 登录态与整份快照的加载/登出 */
@@ -91,6 +97,21 @@ export interface EditorSlice {
   closeTaskEditor: () => void;
 }
 
+/** 天气：全应用共用一份，按城市或坐标区分 */
+export interface WeatherSlice {
+  /** 最近一次成功拉取的天气；尚未拉到时为 null */
+  weather: {
+    /** 对应的定位标识，城市或坐标变化后旧数据不再匹配 */
+    key: string;
+    summary: WeatherSummary;
+    loadedAt: number;
+  } | null;
+  /** 上次拉取失败后的退避截止时间戳；0 表示没有等待重试的失败 */
+  weatherRetryAt: number;
+  /** 拉取天气；数据仍然新鲜时直接返回，不重复请求 */
+  loadWeather: () => Promise<void>;
+}
+
 /** 全局 store 的组合类型；每个 slice 的 StateCreator 都以此为根泛型 */
 export type AppState = UiSlice &
   AuthSlice &
@@ -99,4 +120,5 @@ export type AppState = UiSlice &
   ChatSlice &
   PreferenceSlice &
   FocusSlice &
-  EditorSlice;
+  EditorSlice &
+  WeatherSlice;

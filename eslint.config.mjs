@@ -19,7 +19,19 @@ const eslintConfig = defineConfig([
     "test-results/**",
     // 桌面壳是独立 Electron 子工程（CommonJS + 自己的依赖），不按 Next 规则检查
     "desktop/**",
+    // Android 工程的构建产物（Gradle 生成），不是手写代码
+    "mobile/**/build/**",
   ]),
+
+  // components/ 下是从 beUI 原样引入的组件源码（由 scripts/add-beui.mjs 维护），不修改其内部实现。
+  // 上游的写法不满足本项目针对 React 编译器的两条规则，只对这一个目录关闭它们。
+  {
+    files: ["components/**"],
+    rules: {
+      "react-hooks/set-state-in-effect": "off",
+      "react-hooks/preserve-manual-memoization": "off",
+    },
+  },
 ]);
 
 export default eslintConfig;

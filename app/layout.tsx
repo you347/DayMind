@@ -4,6 +4,8 @@ import { Geist } from "next/font/google";
 import "./globals.css";
 import PWASetup from "./components/PWASetup";
 import { ThemeProvider } from "./components/ThemeProvider";
+import { LocaleProvider } from "@/lib/i18n";
+import { beuiMessages } from "@/lib/beui-messages";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -20,6 +22,9 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#eef2fb" },
     { media: "(prefers-color-scheme: dark)", color: "#0a1020" },
@@ -43,7 +48,12 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className={`${geistSans.variable} antialiased`}>
-        <ThemeProvider>{children}</ThemeProvider>
+        {/* beUI 组件的无障碍文案与数字格式统一按简体中文；应用自身文案不经过这里 */}
+        <ThemeProvider>
+          <LocaleProvider locale="zh-CN" messages={beuiMessages}>
+            {children}
+          </LocaleProvider>
+        </ThemeProvider>
         <PWASetup />
       </body>
     </html>

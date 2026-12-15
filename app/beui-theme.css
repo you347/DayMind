@@ -1,0 +1,195 @@
+/*
+ * ============================================================================
+ * beUI 主题接入层
+ *
+ * beUI 组件（components/motion/**）依赖一组 shadcn 风格的语义令牌与工具类。
+ * 上游的做法是直接引入它的 theme.css，但那份文件里的 --accent、--success、--danger
+ * 与 DayMind 的 Aurora 令牌同名，原样引入会把主题色覆盖成 beUI 的青色。
+ * 因此这里不拷贝上游取值，而是：
+ *   1. 把组件用到的语义令牌全部映射到 Aurora 令牌（见 app/globals.css 的 :root / .dark），
+ *      主题切换时自动跟随，不需要再写一份深色取值；
+ *   2. 只为 Aurora 没有的概念（border-strong、neon、warning、glass 系列）补上游的默认值；
+ *   3. 搬运组件依赖的动画关键帧与工具类（glass、press、mask-*）。
+ *
+ * 取色一律走 @theme inline：工具类里写的是 var(--primary) 本身，
+ * 这样在固定深色表面（.dm-dark-surface）里改写令牌就能局部换色。
+ * ============================================================================
+ */
+
+:root {
+  /* ── shadcn 风格语义令牌 → Aurora ───────────────────────────── */
+  --background: var(--app-bg);
+  --foreground: var(--ink-strong);
+  --card: var(--surface-strong);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --muted: var(--surface-soft);
+  --muted-foreground: var(--ink-muted);
+  --primary: var(--accent);
+  --primary-foreground: var(--on-accent);
+  --secondary: var(--surface-soft);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--on-accent);
+  --destructive: var(--danger);
+  --input: var(--line);
+  --ring: var(--accent);
+  --border: var(--line);
+
+  /* ── Aurora 没有的 beUI 扩展令牌 ─────────────────────────────── */
+  /* 比普通边框更实一档，用于需要强调轮廓的控件 */
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --neon: oklch(80% 0.22 145);
+  --warning: var(--warn);
+  /* 彩色填充（习惯勾选等）上的对勾颜色 */
+  --on-color-fill: #ffffff;
+  --glass-bg: rgba(255, 255, 255, 0.55);
+  --glass-border: rgba(15, 23, 42, 0.08);
+  --glass-strong-bg: rgba(255, 255, 255, 0.7);
+  --glass-thin-bg: rgba(255, 255, 255, 0.45);
+}
+
+.dark {
+  --border-strong: rgba(148, 163, 184, 0.32);
+  /* 深色主题的强调色偏浅（薄荷绿、浅紫等），白对勾看不清，改用深色 */
+  --on-color-fill: #0b1220;
+  --glass-bg: rgba(20, 29, 48, 0.55);
+  --glass-border: rgba(148, 163, 184, 0.12);
+  --glass-strong-bg: rgba(23, 33, 54, 0.7);
+  --glass-thin-bg: rgba(20, 29, 48, 0.45);
+}
+
+/*
+ * 固定深色表面（灵动岛、通知中心）里的 beUI 组件配色。
+ * 这些表面不跟随主题，始终是近黑底 + 白字，所以在这里把语义令牌改写成深色表面的一套：
+ * 文字为白、次级文字半透明、主色用「完成」的翡翠绿。
+ */
+.dm-dark-surface {
+  --background: #0a0c10;
+  --foreground: #ffffff;
+  --card: rgba(255, 255, 255, 0.06);
+  --card-foreground: #ffffff;
+  --muted: rgba(255, 255, 255, 0.08);
+  --muted-foreground: rgba(255, 255, 255, 0.55);
+  --primary: #34d399;
+  --primary-foreground: #052e1a;
+  --secondary: rgba(255, 255, 255, 0.08);
+  --secondary-foreground: #ffffff;
+  --accent-foreground: #0a0c10;
+  --destructive: #fb7185;
+  --input: rgba(255, 255, 255, 0.14);
+  --ring: rgba(96, 165, 250, 0.7);
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  /*
+   * 深色主题会把 slate-900 重映射成近白色（见 app/globals.css 的 .dark）。
+   * 固定深色表面上「白底深字」的按钮用的正是它，不复位就会变成白字落在白底上。
+   */
+  --color-slate-900: #0f172a;
+}
+
+@theme inline {
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-neon: var(--neon);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+@theme {
+  --animate-marquee: marquee 30s linear infinite;
+  --animate-marquee-vertical: marquee-vertical 30s linear infinite;
+  --animate-shimmer: shimmer 2.5s linear infinite;
+
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(calc(-100% - var(--gap, 1rem)));
+    }
+  }
+  @keyframes marquee-vertical {
+    from {
+      transform: translateY(0);
+    }
+    to {
+      transform: translateY(calc(-100% - var(--gap, 1rem)));
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+}
+
+@layer utilities {
+  .mask-radial-fade {
+    mask-image: radial-gradient(ellipse at center, black 40%, transparent 75%);
+  }
+  .mask-b-fade {
+    mask-image: linear-gradient(to bottom, black 60%, transparent);
+  }
+
+  /* 玻璃表面：按需使用，不要加在做 transform 动画的元素上（每帧都要重算模糊） */
+  .glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      0 1px 0 0 rgb(255 255 255 / 0.06) inset,
+      0 24px 60px -24px rgb(0 0 0 / 0.45);
+  }
+  .glass-strong {
+    background: var(--glass-strong-bg);
+    backdrop-filter: blur(16px);
+  }
+  .glass-thin {
+    background: var(--glass-thin-bg);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+  }
+
+  /* 按下时轻微缩小；配合上面的全局 reduced-motion 规则自动禁用。
+     缓动写上游的曲线值，不去覆盖 Tailwind 的 --ease-out，避免改变全站既有 ease-out 的手感 */
+  .press {
+    transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .press:active {
+    transform: scale(0.97);
+  }
+}
+
+/* 系统关闭「透明度/模糊」时，玻璃表面回退为不透明实底 */
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-strong,
+  .glass-thin {
+    background: var(--surface-strong);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

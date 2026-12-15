@@ -36,6 +36,13 @@
 
 所有 `POST` / `PATCH` / `DELETE` 必须先调用 `guardWrite(request)`，跨站返回 `403 CROSS_SITE_BLOCKED` 或 `ORIGIN_*`。
 
+### 1.5 新增与扩展的接口（向后兼容）
+
+| 接口 | 变更 | 说明 |
+| --- | --- | --- |
+| `GET /api/search?q=` | 新增 | 命令面板的全局搜索。`q` 去掉首尾空白后为 1–50 个字符，否则 `400 INVALID_REQUEST`。关键词里的 `%`、`_` 会被当作空白，不会被当成通配符；规整后没有可匹配内容时同样返回 400。按当前账号在任务（标题、描述）、习惯（名称）、日记（正文）、目标（标题、描述）中查找，每类最多 5 条，返回 `{ tasks, habits, journal, goals }`。日记只返回命中位置附近的片段 `snippet`，不返回全文。查询失败返回 `500 DATABASE_ERROR`。 |
+| `GET /api/weather` | 扩展 | 天气可用时的返回里新增 `current`：当前气温、体感温度、天气现象、是否白天、湿度、风速。数据源没有实况时 `current` 为 `null`，调用方需退回显示当日预报。原有字段不变。 |
+
 ## 2. 错误码注册表（83 个）
 
 > 命名规则：`<DOMAIN>_<REASON>`；新增码必须先在此登记，再在 `lib/errors.ts` 的 `ERROR_CODES` 中落地。
@@ -231,13 +238,15 @@
 
 | slice | state | actions | 备注 |
 | --- | --- | --- | --- |
-| `ui` | `activeView`、`selectedTaskId`、`sending`、`ready`、`loadError` | `setActiveView`、`selectTask`、`setSending` | 纯 UI 状态 |
+| `ui` | `activeView`、`selectedTaskId`、`sending`、`ready`、`loadError`、`commandOpen`、`journalTargetDate` | `setActiveView`、`selectTask`、`setSending`、`setCommandOpen`、`openJournalDate`、`clearJournalTargetDate` | 纯 UI 状态；`openJournalDate` 一次写入视图与目标日期，日记视图读到后调用 `clearJournalTargetDate` |
 | `auth` | `account` | `bootstrap`、`logout`、`setAccount` | `bootstrap` 会一次写入 tasks/chat/preferences/energy/mood/account，允许跨 slice `set` |
 | `task` | `tasks` | `toggleTask`、`addTask`、`updateTask`、`deleteTask`、`addSubtask`、`toggleSubtask`、`deleteSubtask`、`applyPlan` | 乐观更新 + 失败回滚逻辑保持不变 |
 | `chat` | `chatHistory` | `addMessage`、`replaceLastMessage` | `GREETING` 常量在此定义并 re-export |
 | `preference` | `preferences`、`energy`、`mood` | `updatePreferences`、`setEnergy`、`applyMeta` | `queuePreferenceSync` 保持 400ms 防抖、空昵称跳过 |
 | `focus` | `focus` | `startFocus`、`stopFocus` | 仅内存态 |
 | `editor` | `editor` | `openTaskEditor`、`closeTaskEditor` | 弹窗开关与默认日期 |
+| `notification` | `notifications` | `dismissNotification`、`markAllRead` | 灵动岛与通知中心共用 |
+| `weather` | `weather`、`weatherRetryAt` | `loadWeather` | 灵动岛与首页天气卡片共用同一份缓存：10 分钟内不重复请求，失败后 1 分钟内不重试，并保留上一次成功的天气 |
 
 文件布局：
 
@@ -251,7 +260,9 @@ app/store/
 │  ├─ chatSlice.ts
 │  ├─ preferenceSlice.ts
 │  ├─ focusSlice.ts
-│  └─ editorSlice.ts
+│  ├─ editorSlice.ts
+│  ├─ notificationSlice.ts
+│  └─ weatherSlice.ts
 └─ useAppStore.ts      # ≤120 行，只做组合与 re-export
 ```
 
@@ -262,7 +273,7 @@ app/store/
 | A1 Architect | `docs/**`、`README.md`、`AGENTS.md` |
 | A2 Backend | `lib/errors.ts`、`lib/observability.ts`、`lib/http.ts`、`app/api/**`、`scripts/check-*.mjs` |
 | A3 Frontend | `app/store/**`、`app/components/AppShell.tsx`、`app/components/ViewSkeleton.tsx` |
-| A4 QA | `vitest.config.ts`、`app/**/__tests__/**`、`e2e/**`、`playwright.config.ts`、`package.json`、`.github/workflows/ci.yml` |
+| A4 QA | `vitest.config.ts`、`vitest.setup.ts`、`app/**/__tests__/**`、`e2e/**`、`playwright.config.ts`、`package.json`、`.github/workflows/ci.yml` |
 
 规则：
 

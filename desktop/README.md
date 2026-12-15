@@ -27,21 +27,21 @@ npm start
 > 普通 Node 运行并报 `app is undefined`。启动前清掉这个环境变量即可：
 > `env -u ELECTRON_RUN_AS_NODE npm start`。
 
-启动后屏幕顶部中央会出现 260×42 的黑色胶囊。**首次使用需要在壳内登录**：
+启动后屏幕顶部中央会出现 420×48 的黑色胶囊，显示时间、此刻的事项与当前天气。**首次使用需要在壳内登录**：
 
 - 胶囊会显示「未登录 DayMind」，点「登录」打开 DayMind 主窗；
-- 登录成功后回到胶囊，3 秒内会自动接上（同一 session 分区，无需重复登录）。
+- 登录成功后无需操作，岛会在几秒内（最长 5 秒）自动接上（同一 session 分区，无需重复登录）。
 
 ## 交互
 
 | 操作 | 效果 |
 | --- | --- |
-| 鼠标移入 | 120ms 后放大为 500×60（显示今日完成率） |
-| 单击 | 展开 860×150（下一项任务 + 更多） |
-| 「更多」 | 进入 860×400 面板：任务勾选、习惯打卡、近 7 天完成度、快速添加 |
-| 拖动胶囊 | 移动真实窗口；松手后重算锚点，之后展开仍以新位置居中 |
+| 鼠标移入 | 120ms 后舒展为 620×84：日期与问候、出行建议、今日完成进度 |
+| 单击 | 展开 880×184：可以直接操作的事项卡（完成、专注 25 分钟等）、之后的任务、习惯打卡、更多 |
+| 「更多」 | 进入 940×440 面板：今日任务勾选与快速添加、习惯打卡与专注时长、带秒的时钟、实况天气与明日预告 |
+| 拖动胶囊 | 移动真实窗口，窗口不会被拖出屏幕；松手后重算锚点，之后展开仍以新位置居中，贴近屏幕边缘时展开与面板会自动挪到屏幕内 |
 | `Esc` | 逐级回退：面板 → 展开 → 悬停 → 收起 |
-| 面板右上角 ↗ | 打开/切回 DayMind 主窗 |
+| 面板顶栏的铃铛 / 锁形按钮 | 在面板内打开通知列表 / 锁定岛（锁定后 Esc 与点击外部都不收起）；底部的「打开今日计划」「问 AI」会打开或切回 DayMind 主窗 |
 
 面板是主动点开的，**鼠标移开不会自动收起**（避免输入任务时闪回），只由 `Esc`、点击外部或「收起」结束。
 
@@ -52,9 +52,9 @@ npm start
 | `alwaysOnTop` + `'screen-saver'` | `main.js` 创建后调用 `setAlwaysOnTop(true, 'screen-saver')` |
 | 默认穿透 + forward | `setIgnoreMouseEvents(true, { forward: true })`，切到 hover 时关闭 |
 | 四态尺寸表 | `main.js` 的 `STATE_TABLE` 与 `islandUtils.ISLAND_STATES` 一致 |
-| 单次 `setBounds` + 缓存锚点 | `applyState()` 只调一次；锚点仅在创建/拖拽结束/显示器变化时重算 |
-| 窗口比内容大 8–12px | 每边 `PAD = 12`，窗口尺寸 = 内容 + 24 |
-| 3 通道 + 1 事件 IPC | `island:resize` / `island:passthrough` / `island:drag` + `island:state-changed`（另加 `island:open-app`、`island:drag-end`） |
+| 单次 `setBounds` + 缓存锚点 | `applyState()` 每次只调一次；锚点仅在创建/拖拽结束/显示器变化时重算。岛要变大时窗口先一步到位，缩小时等岛体收缩完成后再贴合 |
+| 窗口比内容大一些 | 左右各 `PAD_X = 20`、下方 `PAD_BOTTOM = 20`、顶部 `TOP_GAP = 12`，用来画投影，也是弹簧形变的回弹余量 |
+| 3 通道 + 1 事件 IPC | `island:resize` / `island:passthrough` / `island:drag-start`（开始拖动）+ `island:state-changed`（另加 `island:drag-pulse`、`island:drag-end`、`island:cursor-over`、`island:open-app`） |
 | 多显示器 | 监听 `display-metrics-changed/added/removed`，重算锚点并广播 |
 
 ## 安装慢 / 失败
@@ -73,7 +73,7 @@ npm install --registry=https://registry.npmmirror.com
 # 1) 造一个测试账号并拿到会话 token（在 daymind-agent 下）
 node scripts/dev-session.mjs        # 若没有该脚本，可在 DayMind 里正常登录后从 DevTools 复制 cookie
 
-# 2) 用 token 启动冒烟：会依次截 idle/hover/expanded/panel 四张图
+# 2) 用 token 启动冒烟：由小到大切四态再逐级收回，逐步核对窗口尺寸；不带 DAYMIND_SMOKE_TOKEN 时验证「未登录」
 DAYMIND_SMOKE_TOKEN=<token> npm run smoke
 ```
 

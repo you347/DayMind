@@ -11,6 +11,30 @@ import InboxLinkSection from '../InboxLinkSection';
 import SessionSection from '../SessionSection';
 import TemplatePicker from '../TemplatePicker';
 import ThemeSwitcher from '../ThemeSwitcher';
+import { RangeSlider } from '@/components/motion/range-slider';
+import { Switch, type SwitchProps } from '@/components/motion/switch';
+import { cn } from '@/lib/utils';
+
+/**
+ * 设置行里的开关：beUI Switch 加移动端触控热区。
+ *
+ * beUI 开关本体为 48×28，低于项目在移动端约定的 44px 触控高度。
+ * 外层用透明内边距把热区补到 64×44，负外边距抵消，布局不变。
+ * 点在开关上时事件会冒泡到外层，这里只处理落在外层内边距上的点击，避免重复切换。
+ */
+function SettingSwitch({ className, ...props }: SwitchProps) {
+  return (
+    <span
+      className={cn('-m-2 shrink-0 p-2 md:m-0 md:p-0', className)}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget || props.disabled) return;
+        props.onCheckedChange(!props.checked);
+      }}
+    >
+      <Switch {...props} />
+    </span>
+  );
+}
 
 type PermissionState = NotificationPermission | 'unsupported';
 
@@ -154,7 +178,7 @@ export default function SettingsView() {
   };
 
   return (
-    <div className="flex-1 p-8 max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
+    <div className="flex-1 w-full min-w-0 p-4 md:p-8 max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
       <header>
         <h2 className="text-2xl font-extrabold text-[var(--ink-strong)]">系统设置</h2>
         <p className="text-slate-500 text-sm mt-1">管理你的偏好与 AI 交互风格</p>
@@ -186,7 +210,7 @@ export default function SettingsView() {
 
       <InboxLinkSection />
 
-      <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[32px] p-6 flex flex-col sm:flex-row sm:items-center gap-5 sm:justify-between">
+      <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[32px] p-6 flex flex-col md:flex-row md:items-center gap-5 md:justify-between">
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-blue-500 to-indigo-500 flex items-center justify-center text-[var(--on-accent)] text-xl font-bold border-4 border-white shadow-md">
             {initial}
@@ -202,14 +226,14 @@ export default function SettingsView() {
               onChange={(event) => updatePreferences({ displayName: event.target.value })}
               placeholder="DayMind 用户"
               maxLength={24}
-              className="mt-1 w-full sm:w-64 bg-white/70 border border-white rounded-xl px-3 py-2 text-sm font-bold text-slate-800 outline-none focus:border-blue-400 transition-colors"
+              className="mt-1 w-full md:w-64 bg-white/70 border border-white rounded-xl px-3 py-2 text-base md:text-sm font-bold text-slate-800 outline-none focus:border-blue-400 transition-colors"
             />
             <p className="text-xs text-slate-500 mt-1">本机数据库存储 · 不会上传到云端</p>
           </div>
         </div>
       </section>
 
-      <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[24px] p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+      <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[24px] p-5 flex flex-col md:flex-row md:items-center gap-4">
         <div className="flex items-center gap-4 min-w-0 flex-1">
           <div className="p-2.5 bg-sky-100 text-sky-600 rounded-xl shrink-0">
             <MapPin size={18} />
@@ -231,7 +255,7 @@ export default function SettingsView() {
             </p>
           </div>
         </div>
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2 shrink-0">
           <input
             type="text"
             value={preferences.city}
@@ -241,13 +265,13 @@ export default function SettingsView() {
             placeholder="例如：北京"
             maxLength={40}
             aria-label="天气城市"
-            className="w-full sm:w-48 bg-white/70 border border-white rounded-xl px-3 py-2 text-sm font-bold text-slate-800 outline-none focus:border-blue-400 transition-colors"
+            className="w-full md:w-48 bg-white/70 border border-white rounded-xl px-3 py-2 text-base md:text-sm font-bold text-slate-800 outline-none focus:border-blue-400 transition-colors"
           />
           {hasCoords ? (
             <button
               type="button"
               onClick={() => updatePreferences({ latitude: null, longitude: null })}
-              className="bg-white/70 text-slate-600 text-sm font-bold px-4 py-2 rounded-xl border border-white hover:bg-white transition-colors"
+              className="inline-flex min-h-11 items-center justify-center bg-white/70 text-slate-600 text-sm font-bold px-4 py-2 rounded-xl border border-white hover:bg-white transition-colors md:min-h-0"
             >
               清除定位
             </button>
@@ -256,7 +280,7 @@ export default function SettingsView() {
               type="button"
               onClick={handleUseCurrentLocation}
               disabled={geoState === 'locating'}
-              className="bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
+              className="inline-flex min-h-11 items-center justify-center bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors disabled:opacity-50 md:min-h-0"
             >
               {geoState === 'locating' ? '定位中…' : '使用当前位置'}
             </button>
@@ -274,28 +298,26 @@ export default function SettingsView() {
 
         <div className="space-y-6">
           <div>
-            <div className="flex justify-between mb-4">
-              <label className="text-sm font-bold text-slate-600 uppercase tracking-wider" htmlFor="tone-range">
+            <div className="flex justify-between mb-2">
+              <span className="text-sm font-bold text-slate-600 uppercase tracking-wider">
                 沟通语调 (Communication Tone)
-              </label>
+              </span>
               <span className="text-sm font-bold text-blue-600">
                 {preferences.tone < 50 ? '温柔共情' : '理智分析'}
               </span>
             </div>
-            <div className="relative pt-1">
-              <div className="flex justify-between text-[10px] font-bold text-slate-400 mb-2 uppercase">
+            <div className="relative">
+              <div className="flex justify-between text-[10px] font-bold text-slate-400 mb-1 uppercase">
                 <span>Empathetic (共情)</span>
                 <span>Analytical (理智)</span>
               </div>
-              <input
-                id="tone-range"
-                type="range"
+              <RangeSlider
+                value={preferences.tone}
                 min={0}
                 max={100}
                 step={5}
-                value={preferences.tone}
-                onChange={(event) => updatePreferences({ tone: Number(event.target.value) })}
-                className="w-full h-2 bg-slate-100 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                aria-label="沟通语调"
+                onValueChange={(tone) => updatePreferences({ tone })}
               />
             </div>
           </div>
@@ -308,22 +330,11 @@ export default function SettingsView() {
                 <p className="text-xs text-slate-500">让 AI 提供更长、更深入的计划建议</p>
               </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={preferences.detailed}
-              aria-label="详细模式"
-              onClick={() => updatePreferences({ detailed: !preferences.detailed })}
-              className={`w-12 h-6 rounded-full relative p-1 shrink-0 transition-colors ${
-                preferences.detailed ? 'bg-blue-500' : 'bg-slate-200'
-              }`}
-            >
-              <span
-                className={`block w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${
-                  preferences.detailed ? 'translate-x-6' : 'translate-x-0'
-                }`}
-              />
-            </button>
+            <SettingSwitch
+              checked={preferences.detailed}
+              ariaLabel="详细模式"
+              onCheckedChange={(detailed) => updatePreferences({ detailed })}
+            />
           </div>
 
           <div className="flex items-center justify-between gap-4 p-4 bg-white/40 rounded-2xl border border-white">
@@ -336,30 +347,17 @@ export default function SettingsView() {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={preferences.confirmBeforeApply}
-              aria-label="执行前先确认 AI 的改动"
-              onClick={() =>
-                updatePreferences({ confirmBeforeApply: !preferences.confirmBeforeApply })
-              }
-              className={`w-12 h-6 rounded-full relative p-1 shrink-0 transition-colors ${
-                preferences.confirmBeforeApply ? 'bg-blue-500' : 'bg-slate-200'
-              }`}
-            >
-              <span
-                className={`block w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${
-                  preferences.confirmBeforeApply ? 'translate-x-6' : 'translate-x-0'
-                }`}
-              />
-            </button>
+            <SettingSwitch
+              checked={preferences.confirmBeforeApply}
+              ariaLabel="执行前先确认 AI 的改动"
+              onCheckedChange={(confirmBeforeApply) => updatePreferences({ confirmBeforeApply })}
+            />
           </div>
         </div>
       </section>
 
       <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[24px] p-5 flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+        <div className="flex flex-col md:flex-row md:items-center gap-4">
           <div className="flex items-center gap-4 min-w-0 flex-1">
             <div className="p-2.5 bg-amber-100 text-amber-600 rounded-xl shrink-0">
               <BellRing size={18} />
@@ -373,7 +371,7 @@ export default function SettingsView() {
             <button
               type="button"
               onClick={() => void requestNotificationPermission()}
-              className="shrink-0 bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors"
+              className="inline-flex min-h-11 items-center justify-center shrink-0 bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors md:min-h-0"
             >
               开启通知
             </button>
@@ -401,27 +399,16 @@ export default function SettingsView() {
                   primeChime();
                   playChime('nudge');
                 }}
-                className="text-[11px] font-bold text-slate-500 hover:text-blue-600 px-3 py-2 rounded-xl hover:bg-white/70 transition-colors"
+                className="inline-flex min-h-11 items-center justify-center text-[11px] font-bold text-slate-500 hover:text-blue-600 px-3 py-2 rounded-xl hover:bg-white/70 transition-colors md:min-h-0"
               >
                 试听
               </button>
             )}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={preferences.reminderSound}
-              aria-label="提醒提示音"
-              onClick={() => updatePreferences({ reminderSound: !preferences.reminderSound })}
-              className={`w-12 h-6 rounded-full relative p-1 shrink-0 transition-colors ${
-                preferences.reminderSound ? 'bg-blue-500' : 'bg-slate-200'
-              }`}
-            >
-              <span
-                className={`block w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${
-                  preferences.reminderSound ? 'translate-x-6' : 'translate-x-0'
-                }`}
-              />
-            </button>
+            <SettingSwitch
+              checked={preferences.reminderSound}
+              ariaLabel="提醒提示音"
+              onCheckedChange={(reminderSound) => updatePreferences({ reminderSound })}
+            />
           </div>
         </div>
       </section>
@@ -438,7 +425,7 @@ export default function SettingsView() {
         </div>
       </section>
 
-      <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[24px] p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+      <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[24px] p-5 flex flex-col md:flex-row md:items-center gap-4">
         <div className="flex items-center gap-4 min-w-0 flex-1">
           <div className="p-2.5 bg-sky-100 text-sky-600 rounded-xl shrink-0">
             <Download size={18} />
@@ -454,7 +441,7 @@ export default function SettingsView() {
           type="button"
           onClick={() => void handleExport()}
           disabled={exporting}
-          className="shrink-0 bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
+          className="inline-flex min-h-11 items-center justify-center shrink-0 bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors disabled:opacity-50 md:min-h-0"
         >
           {exporting ? '导出中…' : '导出全部数据'}
         </button>
@@ -465,7 +452,7 @@ export default function SettingsView() {
       <SessionSection />
 
       {installEvent && (
-        <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[24px] p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+        <section className="bg-white/60 backdrop-blur-2xl border border-white/80 rounded-[24px] p-5 flex flex-col md:flex-row md:items-center gap-4">
           <div className="flex items-center gap-4 min-w-0 flex-1">
             <div className="p-2.5 bg-green-100 text-green-600 rounded-xl shrink-0">
               <MonitorDown size={18} />
@@ -480,7 +467,7 @@ export default function SettingsView() {
           <button
             type="button"
             onClick={() => void handleInstall()}
-            className="shrink-0 bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors"
+            className="inline-flex min-h-11 items-center justify-center shrink-0 bg-blue-600 text-[var(--on-accent)] text-sm font-bold px-4 py-2 rounded-xl shadow-sm hover:bg-blue-700 transition-colors md:min-h-0"
           >
             安装
           </button>

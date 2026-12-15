@@ -76,7 +76,7 @@ export default function ScheduleCard({
         type="button"
         aria-label={task.completed ? `取消完成：${task.title}` : `完成：${task.title}`}
         onClick={onToggle}
-        className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center transition-[transform,background-color,box-shadow] duration-200 active:scale-95 ${
+        className={`w-11 h-11 md:w-10 md:h-10 shrink-0 rounded-full flex items-center justify-center transition-[transform,background-color,box-shadow] duration-200 active:scale-95 ${
           task.completed
             ? 'bg-green-500 text-[var(--on-accent)] shadow-inner'
             : COLOR_MAP[task.color] ?? COLOR_MAP.blue
@@ -96,12 +96,12 @@ export default function ScheduleCard({
         aria-label={`查看任务详情：${task.title}（${task.time}）${
           conflict ? '，与其它任务时间重叠' : ''
         }`}
-        className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-[16px] text-left transition-transform active:scale-[0.99]"
+        className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-[16px] text-left transition-transform active:scale-[0.99] max-md:min-h-11"
       >
         <span className={`flex min-w-0 flex-col gap-0.5 ${task.completed ? 'opacity-40' : ''}`}>
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span
-              className={`min-w-[5.5rem] flex-1 truncate text-[15px] font-extrabold ${
+              className={`min-w-0 flex-1 truncate text-[15px] font-extrabold md:min-w-[5.5rem] ${
                 task.completed ? 'line-through text-slate-400' : 'text-slate-700'
               }`}
             >
@@ -166,7 +166,7 @@ export default function ScheduleCard({
           onClick={() => setMetaOverride((value) => value !== true)}
           aria-label={metaOverride === true ? `收起标签：${task.title}` : `展开标签：${task.title}`}
           aria-expanded={metaOverride === true}
-          className="dm-meta-toggle shrink-0 rounded-lg p-1.5 text-slate-400 transition-colors hover:text-[var(--accent)]"
+          className="dm-meta-toggle shrink-0 rounded-lg p-1.5 text-slate-400 transition-colors hover:text-[var(--accent)] max-md:flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
         >
           <ChevronDown
             size={14}
@@ -183,7 +183,7 @@ export default function ScheduleCard({
           onClick={onEdit}
           aria-label={`编辑任务：${task.title}`}
           title="编辑任务"
-          className="shrink-0 p-2 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+          className="shrink-0 p-2 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 max-md:flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
         >
           <Pencil size={15} />
         </button>

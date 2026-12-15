@@ -11,6 +11,7 @@ import {
   MoodLogRecord,
   Preferences,
   RescheduleResult,
+  SearchResult,
   TaskConflict,
   TaskData,
   TaskDraft,
@@ -38,6 +39,11 @@ export class ApiError extends Error {
 const CLIENT_TIMEOUT_MS = 130_000;
 const CRUD_TIMEOUT_MS = 15_000;
 
+/** 是否运行在灵动岛页面上（桌面悬浮窗，或浏览器里直接打开 /island 调试） */
+function isIslandWindow(): boolean {
+  return typeof window !== 'undefined' && window.location.pathname.startsWith('/island');
+}
+
 async function requestJson<T>(
   input: string,
   init: RequestInit = {},
@@ -58,8 +64,9 @@ async function requestJson<T>(
   const payload = (await response.json().catch(() => null)) as ApiEnvelope<T> | null;
 
   if (!response.ok || !payload || payload.ok !== true) {
-    // 会话过期：整页跳登录，避免每个页面各自处理一遍
-    if (response.status === 401 && redirectOnUnauthorized && typeof window !== 'undefined') {
+    // 会话过期：整页跳登录，避免每个页面各自处理一遍。
+    // 灵动岛页面例外：桌面悬浮窗只有一条的高度，登录页进去就出不来，未登录由岛自己提示
+    if (response.status === 401 && redirectOnUnauthorized && !isIslandWindow()) {
       window.location.assign('/login');
     }
     const message =
@@ -662,6 +669,13 @@ export function saveJournal(input: {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
+  });
+}
+
+/** 全局搜索：任务、习惯、日记、目标各若干条（命令面板用） */
+export function searchAll(query: string): Promise<SearchResult> {
+  return requestJson<SearchResult>(`/api/search?q=${encodeURIComponent(query)}`, {
+    method: 'GET',
   });
 }
 

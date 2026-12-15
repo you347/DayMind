@@ -1,12 +1,20 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { TaskData } from '../../types';
+import type { NotificationData, TaskData } from '../../types';
 import {
+  ISLAND_LADDER,
   ISLAND_STATES,
+  activityFor,
   countPending,
   escapeTarget,
   findNextTask,
+  formatClock,
+  formatDateLabel,
   formatCountdown,
+  formatTemperature,
+  greetingForHour,
   isDueSoon,
+  msToNextMinute,
   nextSlotTime,
   recentKeys,
   taskProgress,
@@ -86,10 +94,34 @@ describe('islandUtils 状态与交互', () => {
   });
 
   it('四态尺寸符合规格表', () => {
-    expect(ISLAND_STATES.idle).toMatchObject({ width: 260, height: 42 });
-    expect(ISLAND_STATES.hover).toMatchObject({ width: 500, height: 60 });
-    expect(ISLAND_STATES.expanded).toMatchObject({ width: 860, height: 150 });
-    expect(ISLAND_STATES.panel).toMatchObject({ width: 860, height: 400 });
+    expect(ISLAND_STATES.idle).toMatchObject({ width: 420, height: 48 });
+    expect(ISLAND_STATES.hover).toMatchObject({ width: 620, height: 84 });
+    expect(ISLAND_STATES.expanded).toMatchObject({ width: 880, height: 184 });
+    expect(ISLAND_STATES.panel).toMatchObject({ width: 940, height: 440 });
+  });
+
+  it('状态阶梯由小到大，桌面窗口按它判断「先放大」还是「后缩小」', () => {
+    expect([...ISLAND_LADDER]).toEqual(['idle', 'hover', 'expanded', 'panel']);
+    for (let index = 1; index < ISLAND_LADDER.length; index += 1) {
+      const lower = ISLAND_STATES[ISLAND_LADDER[index - 1]];
+      const higher = ISLAND_STATES[ISLAND_LADDER[index]];
+      expect(higher.width, `${ISLAND_LADDER[index - 1]} → ${ISLAND_LADDER[index]}`).toBeGreaterThanOrEqual(lower.width);
+      expect(higher.height, `${ISLAND_LADDER[index - 1]} → ${ISLAND_LADDER[index]}`).toBeGreaterThan(lower.height);
+    }
+  });
+
+  it('桌面壳的窗口尺寸表与本表一致（两处各写了一份，改动时容易漏改）', () => {
+    const source = readFileSync(new URL('../../../desktop/main.js', import.meta.url), 'utf8');
+    const table = /const STATE_TABLE = \{([\s\S]*?)\};/.exec(source)?.[1] ?? '';
+
+    for (const state of ['idle', 'hover', 'expanded', 'panel'] as const) {
+      const row = new RegExp(`${state}: \\{ width: (\\d+), height: (\\d+)`).exec(table);
+      expect(row, state).not.toBeNull();
+      expect({ width: Number(row?.[1]), height: Number(row?.[2]) }).toEqual({
+        width: ISLAND_STATES[state].width,
+        height: ISLAND_STATES[state].height,
+      });
+    }
   });
 
   it('提醒高亮窗口为到点前 1 分钟至到点后 2 分钟', () => {
@@ -133,5 +165,124 @@ describe('islandUtils 状态与交互', () => {
       '2026-11-26',
       '2026-11-27',
     ]);
+  });
+});
+
+describe('islandUtils 此刻的事项', () => {
+  const notice: NotificationData = {
+    id: 'n1',
+    title: '任务回顾',
+    body: '',
+    level: 'info',
+    createdAt: '2026-12-15T02:00:00.000Z',
+    expiresAt: null,
+  };
+  const next = task({ id: 'next', time: '14:30', title: '写周报' });
+  const base = {
+    notification: null,
+    focus: null,
+    dueTask: null,
+    nextTask: null,
+    countdown: '',
+    pending: 0,
+    progress: { done: 0, total: 0, percent: 0 },
+  };
+
+  it('未读提醒优先于其它一切', () => {
+    expect(
+      activityFor({ ...base, notification: notice, nextTask: next, countdown: '36 分钟后', pending: 2 }),
+    ).toEqual({ kind: 'notification', title: '任务回顾', meta: 'DayMind 提醒', tone: 'alert', taskId: null });
+  });
+
+  it('专注进行中显示剩余时间，并带上正在专注的任务', () => {
+    expect(
+      activityFor({
+        ...base,
+        focus: { taskId: 'f1', title: '写周报', clock: '24:58' },
+        nextTask: next,
+        countdown: '36 分钟后',
+      }),
+    ).toEqual({ kind: 'focus', title: '写周报', meta: '24:58', tone: 'focus', taskId: 'f1' });
+  });
+
+  it('到点的任务用黄色提醒，其次才是下一项任务', () => {
+    const due = task({ id: 'due', time: '10:24', title: '站会' });
+    expect(activityFor({ ...base, dueTask: due, nextTask: next, countdown: '36 分钟后' })).toEqual({
+      kind: 'due',
+      title: '站会',
+      meta: '到点了',
+      tone: 'alert',
+      taskId: 'due',
+    });
+    expect(activityFor({ ...base, nextTask: next, countdown: '4 小时 6 分后', pending: 3 })).toEqual({
+      kind: 'next',
+      title: '写周报',
+      meta: '4 小时 6 分后',
+      tone: null,
+      taskId: 'next',
+    });
+  });
+
+  it('没有待开始的任务时显示待完成数量；全部完成是绿色的；没有任务是空状态', () => {
+    expect(
+      activityFor({
+        ...base,
+        pending: 2,
+        progress: { done: 1, total: 3, percent: 33 },
+      }),
+    ).toEqual({
+      kind: 'pending',
+      title: '还有 2 项待完成',
+      meta: '1/3 已完成',
+      tone: null,
+      taskId: null,
+    });
+    expect(activityFor({ ...base, progress: { done: 2, total: 2, percent: 100 } })).toEqual({
+      kind: 'done',
+      title: '今天全部完成',
+      meta: '2 项任务',
+      tone: 'done',
+      taskId: null,
+    });
+    expect(activityFor(base)).toEqual({
+      kind: 'empty',
+      title: '今天还没有安排',
+      meta: '点击添加',
+      tone: null,
+      taskId: null,
+    });
+  });
+});
+
+describe('islandUtils 时钟与日期', () => {
+  it('格式化 24 小时制时钟，可选带秒', () => {
+    expect(formatClock(new Date(2026, 11, 15, 9, 5, 7))).toBe('09:05');
+    expect(formatClock(new Date(2026, 11, 15, 23, 59, 7), true)).toBe('23:59:07');
+  });
+
+  it('下一次整分的等待时间总是正数，且留出 40ms 余量', () => {
+    expect(msToNextMinute(new Date(2026, 11, 15, 10, 24, 0, 0))).toBe(60_040);
+    expect(msToNextMinute(new Date(2026, 11, 15, 10, 24, 59, 960))).toBe(80);
+  });
+
+  it('日期标签手工拼接，不依赖运行环境的格式化', () => {
+    expect(formatDateLabel(new Date(2026, 11, 15))).toBe('12月15日 周二');
+    expect(formatDateLabel(new Date(2026, 0, 1))).toBe('1月1日 周四');
+  });
+
+  it('气温四舍五入并带度数符号', () => {
+    expect(formatTemperature(-8.4)).toBe('-8°');
+    expect(formatTemperature(12.6)).toBe('13°');
+    expect(formatTemperature(0.2)).toBe('0°');
+  });
+
+  it('按时刻划分问候语', () => {
+    expect(greetingForHour(4)).toBe('夜深了');
+    expect(greetingForHour(8)).toBe('早上好');
+    expect(greetingForHour(11)).toBe('上午好');
+    expect(greetingForHour(13)).toBe('中午好');
+    expect(greetingForHour(17)).toBe('下午好');
+    expect(greetingForHour(20)).toBe('晚上好');
+    expect(greetingForHour(23)).toBe('夜深了');
   });
 });

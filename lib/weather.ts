@@ -1,4 +1,4 @@
-import type { WeatherDay, WeatherKind, WeatherSummary } from '@/app/types';
+import type { WeatherCurrent, WeatherDay, WeatherKind, WeatherSummary } from '@/app/types';
 import { logApi } from './http';
 
 /**
@@ -124,7 +124,18 @@ interface GeocodeResponse {
   }[];
 }
 
+/** Open-Meteo 的 current 字段；全部可选，温度缺失时实况整体为 null */
+interface CurrentForecast {
+  temperature_2m?: number;
+  apparent_temperature?: number;
+  relative_humidity_2m?: number;
+  is_day?: number;
+  weather_code?: number;
+  wind_speed_10m?: number;
+}
+
 interface ForecastResponse {
+  current?: CurrentForecast;
   daily?: {
     time?: string[];
     weather_code?: number[];
@@ -135,6 +146,15 @@ interface ForecastResponse {
 }
 
 interface WttrResponse {
+  current_condition?: {
+    temp_C?: string;
+    FeelsLikeC?: string;
+    humidity?: string;
+    windspeedKmph?: string;
+    weatherCode?: string;
+    /** 观测地的本地时间，形如 "12:30 AM" */
+    observation_time?: string;
+  }[];
   weather?: {
     date?: string;
     maxtempC?: string;
@@ -259,6 +279,60 @@ function mapOpenMeteoDays(forecast: ForecastResponse): WeatherDay[] {
   });
 }
 
+/** 严格解析字符串数值：空串或非数字返回 null，不把「缺失」误当成 0 */
+function strictNumber(value: string | number | undefined): number | null {
+  const parsed = typeof value === 'number' ? value : Number.parseFloat(value ?? '');
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Open-Meteo 实况；温度缺失时返回 null，界面按「无实况」降级 */
+function mapOpenMeteoCurrent(forecast: ForecastResponse): WeatherCurrent | null {
+  const current = forecast.current;
+  const temperature = strictNumber(current?.temperature_2m);
+  if (temperature === null) return null;
+  const info = describeWeatherCode(current?.weather_code ?? -1);
+  return {
+    temperature: Math.round(temperature),
+    feelsLike: Math.round(strictNumber(current?.apparent_temperature) ?? temperature),
+    kind: info.kind,
+    condition: info.condition,
+    isDay: current?.is_day !== 0,
+    humidity: strictNumber(current?.relative_humidity_2m),
+    windSpeed: strictNumber(current?.wind_speed_10m),
+  };
+}
+
+/**
+ * wttr.in 不返回白天标记，用它给的观测地本地时间判断（6:00–18:00 算白天）。
+ * 解析失败时退回服务器本地时间：本应用默认部署在用户自己的机器上，两者通常一致。
+ */
+function isDaylightAt(observationTime: string | undefined): boolean {
+  const match = /^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec(observationTime?.trim() ?? '');
+  let hour = new Date().getHours();
+  if (match) {
+    hour = Number(match[1]) % 12;
+    if (match[3]?.toUpperCase() === 'PM') hour += 12;
+  }
+  return hour >= 6 && hour < 18;
+}
+
+/** wttr.in 实况；温度缺失时返回 null，界面按「无实况」降级 */
+function mapWttrCurrent(data: WttrResponse): WeatherCurrent | null {
+  const current = data.current_condition?.[0];
+  const temperature = strictNumber(current?.temp_C);
+  if (!current || temperature === null) return null;
+  const info = describeWttrCode(Number.parseInt(current.weatherCode ?? '', 10));
+  return {
+    temperature: Math.round(temperature),
+    feelsLike: Math.round(strictNumber(current.FeelsLikeC) ?? temperature),
+    kind: info.kind,
+    condition: info.condition,
+    isDay: isDaylightAt(current.observation_time),
+    humidity: strictNumber(current.humidity),
+    windSpeed: strictNumber(current.windspeedKmph),
+  };
+}
+
 /** 主源：Open-Meteo，失败时只记录日志并返回 available:false */
 async function fetchOpenMeteo(
   city: string,
@@ -268,6 +342,7 @@ async function fetchOpenMeteo(
   try {
     const url =
       `${FORECAST_ENDPOINT}?latitude=${place.latitude}&longitude=${place.longitude}` +
+      '&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m' +
       '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
       '&timezone=auto&forecast_days=2';
     const forecast = await fetchJson<ForecastResponse>(url, fetchImpl);
@@ -279,6 +354,7 @@ async function fetchOpenMeteo(
       available: true,
       city: place.name || city,
       source: 'open-meteo',
+      current: mapOpenMeteoCurrent(forecast),
       days,
       advice: buildAdvice(days[0]),
       fetchedAt: new Date().toISOString(),
@@ -337,6 +413,7 @@ async function fetchWttr(
       available: true,
       city,
       source: 'wttr.in',
+      current: mapWttrCurrent(data),
       days,
       advice: buildAdvice(days[0]),
       fetchedAt: new Date().toISOString(),

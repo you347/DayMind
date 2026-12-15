@@ -528,6 +528,13 @@ export const journalUpsertSchema = z.object({
     .optional(),
 });
 
+/** 全局搜索关键词：1–50 个字符；LIKE 通配符由 lib/search.ts 在查询前清理 */
+export const searchQuerySchema = z
+  .string()
+  .trim()
+  .min(1, '请输入搜索关键词')
+  .max(50, '搜索关键词最多 50 个字符');
+
 export const goalStatusSchema = z.enum(['active', 'done', 'archived']);
 export const goalColorSchema = habitColorSchema;
 
