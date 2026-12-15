@@ -20,7 +20,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const ip = getClientIp(request);
   // 第一道：按 IP 限制总量（注册在前的撞库扫描）
-  const ipRate = loginIpLimiter.check(`login:ip:${ip}`);
+  const ipRate = await loginIpLimiter.check(`login:ip:${ip}`);
   if (!ipRate.allowed) {
     return respond(
       fail(429, 'RATE_LIMITED', `尝试次数过多，请 ${ipRate.retryAfter} 秒后再试`, {
@@ -46,7 +46,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   // 第二道：按账号/邮箱限制，避免单账号被针对爆破
   const accountKey = `login:identifier:${parsed.data.identifier}`;
-  const accountRate = loginEmailLimiter.check(accountKey);
+  const accountRate = await loginEmailLimiter.check(accountKey);
   if (!accountRate.allowed) {
     return respond(
       fail(429, 'RATE_LIMITED', `该账号尝试次数过多，请 ${accountRate.retryAfter} 秒后再试`, {
@@ -61,7 +61,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       request.headers.get('user-agent'),
     );
     // 登录成功后解封邮箱计数，避免正常用户被之前的输错拖住
-    loginEmailLimiter.reset(accountKey);
+    await loginEmailLimiter.reset(accountKey);
 
     const response = ok({ user });
     attachSessionCookie(response, session, request);

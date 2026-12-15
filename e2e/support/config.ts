@@ -11,11 +11,3 @@ export const MESSAGE_END = '---MESSAGE-END---';
 
 /** sink 进程号写在系统临时目录，避免往仓库里落文件 */
 export const SMTP_PID_FILE = join(tmpdir(), 'daymind-e2e-smtp.pid');
-
-/** 测试库文件（不含 dev.db） */
-export const DB_FILES = [
-  'prisma/e2e.db',
-  'prisma/e2e.db-journal',
-  'prisma/e2e.db-wal',
-  'prisma/e2e.db-shm',
-].map((file) => resolve(ROOT, file));

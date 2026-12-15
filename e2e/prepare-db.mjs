@@ -1,36 +1,41 @@
 #!/usr/bin/env node
 /**
- * E2E 数据库准备：删掉 prisma/e2e.db（含 journal/wal）后执行 migrate deploy。
+ * E2E 数据库准备：重置 PostgreSQL 测试库（drop schema + 重新应用迁移）。
  *
  * 为什么放在 webServer 命令里而不是 globalSetup：
  * Playwright 会先启动 webServer（并等待 /api/health 就绪）再执行 globalSetup，
- * 而 /api/health 本身要查数据库；如果在 globalSetup 里删库，
- * 既会与运行中的 SQLite 连接冲突，健康检查也永远等不到。
- * 因此删库 + 迁移作为启动服务的前置步骤，globalSetup 只做健康校验。
+ * 而 /api/health 本身要查数据库；所以重置测试库作为启动服务的前置步骤，
+ * globalSetup 只做健康校验。
+ *
+ * 安全限制：只允许操作库名包含 e2e 的数据库，避免误删开发库。
  *
  * 用法（由 playwright.config.ts 的 webServer.command 调用）：
- *   DATABASE_URL=file:./e2e.db node e2e/prepare-db.mjs
+ *   DATABASE_URL=postgresql://daymind:daymind@127.0.0.1:5432/daymind_e2e?schema=public \
+ *     node e2e/prepare-db.mjs
  */
 import { execSync } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
 
-const DB_FILES = [
-  'prisma/e2e.db',
-  'prisma/e2e.db-journal',
-  'prisma/e2e.db-wal',
-  'prisma/e2e.db-shm',
-];
+const DEFAULT_DATABASE_URL =
+  'postgresql://daymind:daymind@127.0.0.1:5432/daymind_e2e?schema=public';
+const databaseUrl = process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL;
 
-for (const file of DB_FILES) {
-  const absolute = resolve(process.cwd(), file);
-  if (existsSync(absolute)) rmSync(absolute, { force: true });
+let databaseName;
+try {
+  databaseName = decodeURIComponent(new URL(databaseUrl).pathname.replace(/^\//, ''));
+} catch {
+  console.error('[e2e] DATABASE_URL 不是合法的 Postgres 连接串');
+  process.exit(1);
 }
 
-const databaseUrl = process.env.DATABASE_URL ?? 'file:./e2e.db';
-console.log(`[e2e] 重建测试库并迁移：${databaseUrl}`);
+if (!/e2e/i.test(databaseName)) {
+  console.error(`[e2e] 拒绝重置：目标库 "${databaseName}" 不含 e2e 标识，疑似开发/生产库`);
+  process.exit(1);
+}
 
-execSync('npx prisma migrate deploy', {
+const masked = databaseUrl.replace(/\/\/[^@]+@/, '//***@');
+console.log(`[e2e] 重置测试库并应用迁移：${masked}`);
+
+execSync('npx prisma migrate reset --force --skip-seed --skip-generate', {
   stdio: 'inherit',
   env: { ...process.env, DATABASE_URL: databaseUrl },
 });

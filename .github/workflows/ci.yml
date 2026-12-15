@@ -1,3 +1,4 @@
+---
 name: CI
 
 on:
@@ -8,8 +9,32 @@ on:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: daymind
+          POSTGRES_PASSWORD: daymind
+          POSTGRES_DB: daymind
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U daymind -d daymind"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
-      DATABASE_URL: file:./dev.db
+      DATABASE_URL: postgresql://daymind:daymind@127.0.0.1:5432/daymind?schema=public
+      REDIS_URL: redis://127.0.0.1:6379/0
       AI_API_URL: http://127.0.0.1:11434/v1/chat/completions
       AI_API_KEY: ''
       AI_MODEL: qwen2.5:7b
@@ -32,8 +57,32 @@ jobs:
     # 单测/构建通过后再跑浏览器链路，避免白烧 runner 时间
     needs: ci
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: daymind
+          POSTGRES_PASSWORD: daymind
+          POSTGRES_DB: daymind_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U daymind -d daymind_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
-      DATABASE_URL: file:./dev.db
+      DATABASE_URL: postgresql://daymind:daymind@127.0.0.1:5432/daymind_e2e?schema=public
+      REDIS_URL: redis://127.0.0.1:6379/1
       AI_API_URL: http://127.0.0.1:11434/v1/chat/completions
       AI_API_KEY: ''
       AI_MODEL: qwen2.5:7b

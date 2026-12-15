@@ -1,6 +1,7 @@
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, session } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, session, Notification } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 
 /**
  * DayMind 灵动岛桌面壳。
@@ -37,6 +38,9 @@ const PARTITION = 'persist:daymind';
 /** 窗口比内容大出来的边距（每边） */
 const PAD = 12;
 const IS_SMOKE = process.argv.includes('--smoke');
+
+// Windows 系统通知需要显式 AppUserModelId，否则原生通知可能不显示
+if (process.platform === 'win32') app.setAppUserModelId('com.daymind.island');
 
 function isSameOrigin(target) {
   try {
@@ -195,6 +199,117 @@ function openAppWindow() {
   });
 }
 
+
+/** ---------- 后台通知：服务端调度写入队列 → 主进程轮询弹原生通知 ---------- */
+const DESKTOP_PUSH_POLL_MS = 10_000;
+/** 定期重登记，避免服务端重建测试库后设备登记丢失 */
+const DESKTOP_REGISTER_TTL_MS = 5 * 60 * 1000;
+let desktopPushTimer = null;
+let desktopPushRunning = false;
+let desktopRegisteredCookie = null;
+let desktopRegisteredAt = 0;
+let desktopDeviceId = null;
+
+function getDesktopDeviceId() {
+  if (desktopDeviceId) return desktopDeviceId;
+  const file = path.join(app.getPath('userData'), 'daymind-device-id');
+  try {
+    const saved = fs.readFileSync(file, 'utf8').trim();
+    if (/^[a-f0-9]{16,64}$/i.test(saved)) {
+      desktopDeviceId = saved.toLowerCase();
+      return desktopDeviceId;
+    }
+  } catch {
+    // 首次启动还没有设备标识
+  }
+  const generated = crypto.randomBytes(16).toString('hex');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, generated, 'utf8');
+  } catch (error) {
+    console.warn('[push] 保存设备标识失败：', error.message);
+  }
+  desktopDeviceId = generated;
+  return desktopDeviceId;
+}
+
+async function readSessionCookie() {
+  try {
+    const cookies = await session.fromPartition(PARTITION).cookies.get({ url: BASE_URL });
+    const cookie = cookies.find((item) => item.name === 'daymind_session');
+    return cookie ? `daymind_session=${cookie.value}` : null;
+  } catch {
+    return null;
+  }
+}
+
+function showNativeNotification(payload) {
+  if (!Notification.isSupported()) return;
+  try {
+    const notification = new Notification({
+      title: payload.title || 'DayMind 提醒',
+      body: payload.body || '',
+      icon: path.join(__dirname, '..', 'public', 'icon-512.png'),
+    });
+    notification.on('click', () => openAppWindow());
+    notification.show();
+  } catch (error) {
+    console.warn('[push] 弹出系统通知失败：', error.message);
+  }
+}
+
+async function pollDesktopNotifications() {
+  if (desktopPushRunning) return;
+  desktopPushRunning = true;
+  try {
+    const cookie = await readSessionCookie();
+    if (!cookie) {
+      desktopRegisteredCookie = null;
+      return;
+    }
+    const headers = { Cookie: cookie, Origin: BASE_URL, 'Content-Type': 'application/json' };
+    const deviceId = getDesktopDeviceId();
+    if (
+      desktopRegisteredCookie !== cookie ||
+      Date.now() - desktopRegisteredAt > DESKTOP_REGISTER_TTL_MS
+    ) {
+      const register = await fetch(`${BASE_URL}/api/push/desktop`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ deviceId }),
+      });
+      if (!register.ok) return;
+      desktopRegisteredCookie = cookie;
+      desktopRegisteredAt = Date.now();
+    }
+    const response = await fetch(
+      `${BASE_URL}/api/desktop/notifications?deviceId=${encodeURIComponent(deviceId)}`,
+      { headers: { Cookie: cookie } },
+    );
+    if (response.status === 401) {
+      desktopRegisteredCookie = null;
+      return;
+    }
+    if (!response.ok) return;
+    const body = await response.json().catch(() => null);
+    const list =
+      body && body.ok && body.data && Array.isArray(body.data.notifications)
+        ? body.data.notifications
+        : [];
+    for (const item of list) showNativeNotification(item);
+  } catch (error) {
+    console.warn('[push] 桌面通知轮询失败：', error.message);
+  } finally {
+    desktopPushRunning = false;
+  }
+}
+
+function startDesktopPush() {
+  if (desktopPushTimer) return;
+  void pollDesktopNotifications();
+  desktopPushTimer = setInterval(() => void pollDesktopNotifications(), DESKTOP_PUSH_POLL_MS);
+}
+
 /** 托盘：没有任务栏图标的窗口必须给一个退出入口 */
 function createTray() {
   try {
@@ -349,7 +464,10 @@ if (!app.requestSingleInstanceLock()) {
     hardenSession();
     watchDisplays();
     islandWin = createIslandWindow();
-    if (!IS_SMOKE) createTray();
+    if (!IS_SMOKE) {
+      createTray();
+      startDesktopPush();
+    }
 
     if (IS_SMOKE) {
       await runSmoke(islandWin);

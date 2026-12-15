@@ -6,15 +6,20 @@
  * - 桌面壳冒烟：DAYMIND_SMOKE_TOKEN=$(node scripts/dev-session.mjs) npm --prefix desktop run smoke
  * - 直接用 curl 调需要登录的接口：Cookie: daymind_session=<token>
  *
- * 只在本机 dev.db 上操作，不要在共享环境运行。
+ * 只在本机开发库上操作，不要在共享环境运行。
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
 
-// 直接运行时不会自动加载 .env，这里给出与 prisma/schema.prisma 一致的本地库路径
+// 直接运行时不会自动加载 .env，先尝试读取项目根目录 .env，再退回 docker-compose 默认连接串
+try {
+  process.loadEnvFile?.();
+} catch {
+  // 没有 .env 文件时使用默认连接串
+}
 const databaseUrl =
-  process.env.DATABASE_URL ?? `file:${join(process.cwd(), 'prisma', 'dev.db').replace(/\\/g, '/')}`;
+  process.env.DATABASE_URL ??
+  'postgresql://daymind:daymind@127.0.0.1:5432/daymind?schema=public';
 const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
 const USERNAME = 'dev';
 const EMAIL = 'dev@daymind.local';

@@ -1,5 +1,5 @@
-/* DayMind service worker：只缓存构建期静态资源与图标，页面与 API 一律走网络，避免陈旧界面 */
-const CACHE_NAME = 'daymind-static-v1';
+/* DayMind service worker：静态资源缓存 + Web Push 后台提醒 */
+const CACHE_NAME = 'daymind-static-v2';
 const PRECACHE = ['/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -37,5 +37,49 @@ self.addEventListener('fetch', (event) => {
         return response;
       });
     }),
+  );
+});
+
+/** 服务端 Web Push：页面已在前台时由 ReminderWatcher 负责，这里只在无可见页面时弹系统通知 */
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+
+  event.waitUntil(
+    (async () => {
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      if (clients.some((client) => client.visibilityState === 'visible')) return;
+
+      const title = data.title || 'DayMind 提醒';
+      await self.registration.showNotification(title, {
+        body: data.body || '',
+        icon: '/icon-512.png',
+        badge: '/icon-512.png',
+        tag: data.tag,
+        data: { url: data.url || '/' },
+      });
+    })(),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(
+    (async () => {
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of clients) {
+        if (new URL(client.url).origin === self.location.origin) {
+          await client.focus();
+          if ('navigate' in client) await client.navigate(targetUrl).catch(() => undefined);
+          return;
+        }
+      }
+      await self.clients.openWindow(targetUrl);
+    })(),
   );
 });

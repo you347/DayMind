@@ -1,20 +1,12 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Check,
-  ChevronRight,
-  Clock3,
-  Lock,
-  Play,
-  Plus,
-  Sparkles,
-  Square,
-  Unlock,
-} from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { fetchHabits, toggleHabitCheck } from '../../lib/api';
 import { todayKey } from '../../lib/date';
 import type { HabitData } from '../types';
+import IslandExpanded from './island/IslandExpanded';
+import IslandPanel from './island/IslandPanel';
 import {
   ISLAND_STATES,
   type IslandState,
@@ -436,330 +428,55 @@ export default function DynamicIsland() {
           )}
 
           {state === 'expanded' && (
-            <div className="flex h-full gap-4 px-5 py-3 animate-in fade-in slide-in-from-top-1 duration-150">
-              <div className="flex min-w-0 flex-1 flex-col justify-center">
-                <span className="text-[10px] font-bold tracking-wide text-white/45">
-                  {nextTask ? '接下来' : focus ? '专注中' : '今日状态'}
-                </span>
-                <span className="mt-1 truncate text-[15px] font-bold">
-                  {focus ? focus.title : nextTask ? nextTask.title : headline}
-                </span>
-                <span className="mt-0.5 truncate text-[11px] text-white/55">
-                  {focus
-                    ? `剩余 ${focusClock}`
-                    : nextTask
-                      ? `${nextTask.time} · ${formatCountdown(timeToMinutes(nextTask.time) - nowMinutes)}`
-                      : `${progress.done}/${progress.total} 已完成`}
-                </span>
-              </div>
-
-              <div className="hidden min-w-0 flex-[1.1] flex-col justify-center gap-1.5 border-l border-white/10 pl-4 lg:flex">
-                {todayTasks
-                  .filter((task) => !task.completed)
-                  .slice(0, 3)
-                  .map((task) => (
-                  <div key={task.id} className="flex items-center gap-2 text-[11px]">
-                    <span
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        task.completed
-                          ? 'bg-white/25'
-                          : task.priority === 'high'
-                            ? 'bg-rose-400'
-                            : 'bg-blue-400'
-                      }`}
-                    />
-                    <span className={`shrink-0 tabular-nums text-white/45 ${task.completed ? 'line-through' : ''}`}>
-                      {task.time}
-                    </span>
-                    <span className={`truncate ${task.completed ? 'text-white/35 line-through' : 'text-white/80'}`}>
-                      {task.title}
-                    </span>
-                  </div>
-                ))}
-                {todayTasks.length === 0 && (
-                  <span className="text-[11px] text-white/45">还没有任务，展开后可快速添加</span>
-                )}
-              </div>
-
-              <div className="flex shrink-0 flex-col items-end justify-center gap-2">
-                {nextTask && !focus && (
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      startFocus({ id: nextTask.id, title: nextTask.title }, 25);
-                    }}
-                    className="flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-slate-900 hover:bg-white/90"
-                  >
-                    <Play size={11} /> 专注 25 分钟
-                  </button>
-                )}
-                {uncheckedHabits.length > 0 && (
-                  <div className="flex items-center gap-1.5">
-                    {uncheckedHabits.slice(0, 3).map((habit) => (
-                      <button
-                        key={habit.id}
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void handleToggleHabit(habit);
-                        }}
-                        className="rounded-full border border-white/20 px-2 py-1 text-[10px] text-white/75 hover:border-white/40 hover:bg-white/10"
-                        title={`打卡「${habit.name}」`}
-                      >
-                        {habit.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  data-testid="island-more"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    go('panel');
-                  }}
-                  className="flex items-center gap-0.5 text-[10px] font-bold text-white/55 hover:text-white"
-                >
-                  更多 <ChevronRight size={11} />
-                </button>
-              </div>
-            </div>
+            <IslandExpanded
+              focus={focus}
+              focusClock={focusClock}
+              nextTask={nextTask}
+              headline={headline}
+              nowMinutes={nowMinutes}
+              todayTasks={todayTasks}
+              progress={progress}
+              uncheckedHabits={uncheckedHabits}
+              onStartFocus={(task) => startFocus(task, 25)}
+              onToggleHabit={(habit) => void handleToggleHabit(habit)}
+              onMore={() => go('panel')}
+            />
           )}
 
           {state === 'panel' && (
-            <div className="flex h-full flex-col animate-in fade-in duration-150">
-              <div className="flex items-center justify-between px-5 pt-3 pb-2">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-[13px] font-bold">今日</span>
-                  <span className="text-[11px] text-white/45">
-                    {today.slice(5).replace('-', '月')}日 · 完成 {progress.done}/{progress.total}
-                  </span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="h-1.5 w-32 overflow-hidden rounded-full bg-white/15">
-                    <div
-                      className="h-full rounded-full bg-emerald-400"
-                      style={{ width: `${progress.percent}%` }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toggleLock();
-                    }}
-                    aria-label={locked ? '解除锁定' : '锁定灵动岛'}
-                    className={`rounded-lg p-1.5 transition-colors ${
-                      locked ? 'bg-amber-400/20 text-amber-300' : 'text-white/45 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    {locked ? <Lock size={14} /> : <Unlock size={14} />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid min-h-0 flex-1 grid-cols-[1.15fr_0.85fr] gap-4 px-5 pb-2">
-                <div className="flex min-h-0 flex-col">
-                  <span className="mb-1.5 text-[10px] font-bold tracking-wide text-white/40">今日任务</span>
-                  <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-                    {todayTasks.length === 0 && (
-                      <p className="py-6 text-center text-[11px] text-white/40">
-                        今天还没有安排，在下方快速添加一条
-                      </p>
-                    )}
-                    {todayTasks.map((task) => (
-                      <div
-                        key={task.id}
-                        className="group flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/5"
-                      >
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void toggleTask(task.id);
-                          }}
-                          aria-pressed={task.completed}
-                          aria-label={`${task.completed ? '取消完成' : '完成'} ${task.title}`}
-                          className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border transition-colors ${
-                            task.completed
-                              ? 'border-emerald-400 bg-emerald-400 text-slate-900'
-                              : 'border-white/30 text-transparent hover:border-white/60'
-                          }`}
-                        >
-                          <Check size={10} strokeWidth={3} />
-                        </button>
-                        <span className="w-10 shrink-0 text-[11px] tabular-nums text-white/40">{task.time}</span>
-                        <span
-                          className={`truncate text-[12px] ${
-                            task.completed ? 'text-white/35 line-through' : 'text-white/85'
-                          }`}
-                        >
-                          {task.title}
-                        </span>
-                        {task.priority === 'high' && !task.completed && (
-                          <span className="ml-auto shrink-0 rounded bg-rose-400/15 px-1.5 py-0.5 text-[9px] font-bold text-rose-300">
-                            重要
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="mt-2 flex items-center gap-2 rounded-xl bg-white/5 px-2 py-1.5">
-                    <Plus size={12} className="shrink-0 text-white/40" />
-                    <input
-                      value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
-                      onKeyDown={(event) => {
-                        event.stopPropagation();
-                        if (event.key === 'Enter') void handleAdd();
-                      }}
-                      onClick={(event) => event.stopPropagation()}
-                      placeholder="快速添加任务，回车保存"
-                      aria-label="快速添加任务"
-                      className="min-w-0 flex-1 bg-transparent text-[11px] text-white placeholder:text-white/35 focus:outline-none"
-                      maxLength={80}
-                    />
-                    <span className="shrink-0 text-[10px] text-white/30">{nextSlotTime(now ?? new Date())}</span>
-                  </div>
-                </div>
-
-                <div className="flex min-h-0 flex-col border-l border-white/10 pl-4">
-                  <span className="mb-1.5 text-[10px] font-bold tracking-wide text-white/40">习惯打卡</span>
-                  <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-                    {habits.length === 0 && (
-                      <p className="py-4 text-[11px] text-white/40">还没有设置习惯</p>
-                    )}
-                    {habits.slice(0, 5).map((habit) => {
-                      const checked = isHabitChecked(habit, today);
-                      return (
-                        <div key={habit.id} className="flex items-center gap-2 rounded-lg px-1 py-1 hover:bg-white/5">
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleToggleHabit(habit);
-                            }}
-                            disabled={habitBusy === habit.id}
-                            aria-pressed={checked}
-                            className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border transition-colors ${
-                              checked
-                                ? 'border-emerald-400 bg-emerald-400 text-slate-900'
-                                : 'border-white/30 text-transparent hover:border-white/60'
-                            }`}
-                          >
-                            <Check size={10} strokeWidth={3} />
-                          </button>
-                          <span className={`truncate text-[11px] ${checked ? 'text-white/45' : 'text-white/80'}`}>
-                            {habit.name}
-                          </span>
-                          <div className="ml-auto flex shrink-0 items-center gap-[3px]">
-                            {weekKeys.map((key) => (
-                              <span
-                                key={key}
-                                title={key}
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  habit.checks.includes(key) ? 'bg-emerald-400/80' : 'bg-white/15'
-                                }`}
-                              />
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-2">
-                    <div className="mb-1 flex items-center justify-between text-[10px] text-white/40">
-                      <span>近 7 天</span>
-                      <span>
-                        {weekDone}/{weekTotal} 完成
-                      </span>
-                    </div>
-                    <div className="flex h-9 items-end gap-1.5">
-                      {weekBars.map((bar) => (
-                        <div key={bar.key} className="flex min-w-0 flex-1 flex-col items-center gap-0.5" title={`${bar.key} ${bar.done}/${bar.total}`}>
-                          <div className="flex h-6 w-full items-end overflow-hidden rounded-[7px] bg-white/10">
-                            <div
-                              className="w-full rounded-[7px] bg-emerald-400/80 transition-[height] duration-300"
-                              style={{ height: `${bar.percent}%` }}
-                            />
-                          </div>
-                          <span className="text-[9px] text-white/35">{bar.label}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="mt-2 flex items-center justify-between rounded-xl bg-white/5 px-3 py-2 text-[11px]">
-                    <span className="flex items-center gap-1.5 text-white/50">
-                      <Clock3 size={12} /> 专注
-                    </span>
-                    {focus ? (
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          stopFocus();
-                        }}
-                        className="flex items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-[10px] font-bold text-white/80 hover:bg-white/20"
-                      >
-                        <Square size={9} /> {focusClock} · 结束
-                      </button>
-                    ) : (
-                      <span className="text-white/35">未开始</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-white/10 px-5 py-2">
-                <span className="flex items-center gap-1 text-[10px] text-white/35">
-                  <Sparkles size={11} /> 拖动可移动 · Esc 收起
-                </span>
-                <div className="flex items-center gap-2">
-                  {error && (
-                    <span className="max-w-[180px] truncate text-[10px] text-rose-300" role="alert">
-                      {error}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setActiveView('today');
-                      setState('idle');
-                      window.setTimeout(() => window.dispatchEvent(new Event('daymind:focus-chat')), 60);
-                    }}
-                    className="flex items-center gap-1 rounded-full border border-white/20 px-3 py-1.5 text-[11px] font-semibold text-white/80 hover:bg-white/10"
-                  >
-                    <Sparkles size={11} /> 问 AI
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setActiveView('today');
-                      setState('idle');
-                    }}
-                    className="rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-slate-900 hover:bg-white/90"
-                  >
-                    打开今日计划
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setState('expanded');
-                    }}
-                    className="rounded-full border border-white/20 px-3 py-1.5 text-[11px] font-semibold text-white/70 hover:bg-white/10"
-                  >
-                    收起
-                  </button>
-                </div>
-              </div>
-            </div>
+            <IslandPanel
+              today={today}
+              progress={progress}
+              locked={locked}
+              onToggleLock={toggleLock}
+              todayTasks={todayTasks}
+              onToggleTask={(taskId) => void toggleTask(taskId)}
+              draft={draft}
+              onDraftChange={setDraft}
+              onAdd={() => void handleAdd()}
+              now={now}
+              habits={habits}
+              habitBusy={habitBusy}
+              onToggleHabit={(habit) => void handleToggleHabit(habit)}
+              weekKeys={weekKeys}
+              weekBars={weekBars}
+              weekDone={weekDone}
+              weekTotal={weekTotal}
+              focus={focus}
+              focusClock={focusClock}
+              onStopFocus={stopFocus}
+              error={error}
+              onAskAi={() => {
+                setActiveView('today');
+                setState('idle');
+                window.setTimeout(() => window.dispatchEvent(new Event('daymind:focus-chat')), 60);
+              }}
+              onOpenToday={() => {
+                setActiveView('today');
+                setState('idle');
+              }}
+              onCollapse={() => setState('expanded')}
+            />
           )}
         </section>
       </div>

@@ -15,9 +15,9 @@ type BeforeInstallPromptEvent = Event & {
 };
 
 const PERMISSION_TEXT: Record<PermissionState, string> = {
-  granted: '已开启，任务到点会弹出系统通知。',
+  granted: '已开启，任务到点会弹出系统通知；支持推送的浏览器在页面关闭后也会收到后台提醒。',
   denied: '通知已被浏览器拒绝，请在站点设置中允许；应用内提示不受影响。',
-  default: '开启后可在任务到点时收到系统通知。',
+  default: '开启后可在任务到点时收到系统通知，关闭页面后也能后台提醒。',
   unsupported: '当前浏览器不支持系统通知，仍会在应用内提示。',
 };
 
@@ -41,6 +41,8 @@ function requestNotificationPermission(): Promise<PermissionState> {
   if (getPermission() === 'unsupported') return Promise.resolve('unsupported');
   const notify = (result: PermissionState) => {
     permissionListeners.forEach((listener) => listener());
+    // 授权后通知订阅组件立即登记 Web Push，页面关闭后也能收到后台提醒
+    if (result === 'granted') window.dispatchEvent(new Event('daymind:push-refresh'));
     return result;
   };
   return Notification.requestPermission()

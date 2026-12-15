@@ -6,7 +6,7 @@ import { createRateLimiter } from '@/lib/rate-limit';
  * - 注册按 IP 限制，避免被脚本批量刷号；
  * - 改密码按用户限制，避免当前会话被用来反复试旧密码。
  *
- * 单实例内存实现，多实例部署需换共享存储（与 chat/export 一致）。
+ * 存储由 lib/rate-limit.ts 统一决定：优先 Redis，未配置/不可用时回退进程内。
  */
 
 export const loginIpLimiter = createRateLimiter({

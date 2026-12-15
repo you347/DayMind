@@ -1,6 +1,6 @@
 # DayMind · 温柔日程助手
 
-DayMind 是一个本地优先（local-first）的个人日程与习惯助手。它通过对话理解你当天的状态与安排，生成可执行的任务计划，并提供任务管理、番茄专注、习惯打卡、提醒与数据洞察。所有业务数据默认保存在本机 SQLite 中，AI 能力通过 OpenAI 兼容接口接入（默认本地 Ollama，也可切换到云端服务）。
+DayMind 是一个本地优先（local-first）的个人日程与习惯助手。它通过对话理解你当天的状态与安排，生成可执行的任务计划，并提供任务管理、番茄专注、习惯打卡、提醒与数据洞察。业务数据保存在 PostgreSQL 中（本地用 Docker Compose 启动），AI 能力通过 OpenAI 兼容接口接入（默认本地 Ollama，也可切换到云端服务）。
 
 > 阶段规划、已完成范围与后续方向见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
@@ -19,7 +19,7 @@ DayMind 是一个本地优先（local-first）的个人日程与习惯助手。�
 - **任务管理**：新建、编辑、删除、勾选完成；支持日期、开始时间、优先级、预计时长、地点、时长描述、提醒时间和描述。
 - **重复任务**：新建时可选择每天 / 工作日 / 每周，系统会展开为未来 30 天的独立任务条目，可逐天完成或删除。
 - **子任务清单**：为任务添加检查项，任务卡片显示完成进度。
-- **提醒**：任务到点后弹出应用内提示，可播放提示音、发系统通知，并支持「5 分钟后」稍后提醒。
+- **提醒**：任务到点后弹出应用内提示，可播放提示音、发系统通知，并支持「5 分钟后」稍后提醒；配置 VAPID 后由服务端调度器通过 **Web Push** 推送到已订阅设备，页面/浏览器关闭后仍能收到系统通知。
 - **番茄专注**：从任务详情启动 25 分钟专注，结束后落库真实专注记录。
 - **习惯打卡**：创建习惯、选择图标与配色、查看近 14 天打卡格与连续天数。
 - **桌面灵动岛**：`desktop/` 是 Electron 悬浮窗壳，透明置顶、默认点击穿透，浮在所有应用之上；`npm run desktop` 启动，托盘可退出。详见 `desktop/README.md`。
@@ -30,7 +30,7 @@ DayMind 是一个本地优先（local-first）的个人日程与习惯助手。�
 - **天气感知**：聊天页顶部显示今日天气（Open-Meteo 优先，失败自动回退 wttr.in，免 Key）；生成计划时把目标日期天气拼入系统提示，并在设置页配置城市。
 - **系统设置**：昵称、AI 沟通语调、详细模式、桌面通知权限、提醒提示音、本机数据统计、全量数据导出、PWA 安装入口、智能体接入（API Key 创建与吊销）。
 - **智能体接入**：在设置页创建 `dmak_` API Key 后，外部脚本或另一个 agent 可用 `Authorization: Bearer` 调用全部业务接口，详见 [docs/AGENT_API.md](docs/AGENT_API.md)。
-- **PWA**：生产构建下可安装到桌面 / 手机主屏幕；Service Worker 只缓存静态资源，页面与 API 始终走网络。
+- **PWA**：生产构建下可安装到桌面 / 手机主屏幕；Service Worker 缓存静态资源并处理 Web Push 的 `push` / `notificationclick`，页面与 API 始终走网络。
 - **快捷键**：`N` 新建任务，`/` 跳到今日视图并聚焦聊天输入框。
 
 ## 技术栈
@@ -43,10 +43,12 @@ DayMind 是一个本地优先（local-first）的个人日程与习惯助手。�
 | 校验 | Zod 4 | 请求体、AI 输出、任务/习惯字段、账号凭据统一校验 |
 | 认证 | Node `crypto`（scrypt）+ 数据库会话 | 无第三方认证依赖；HttpOnly cookie，库里只存令牌摘要 |
 | 邮件 | nodemailer 7 + SMTP（QQ 邮箱） | 邮箱验证与找回密码；发送失败统一降级为 503，不影响主流程 |
-| 数据库 | SQLite + Prisma 6.19.3 | 默认 `prisma/dev.db`，多账号共用、按 `userId` 隔离 |
+| 数据库 | PostgreSQL 16 + Prisma 6.19.3 | 本地 `docker compose` 启动，多账号共用、按 `userId` 隔离 |
+| 限流 | Redis 7（ioredis）+ 进程内回退 | 固定窗口计数共享存储，多实例生效；未配置或故障时回退进程内 Map |
 | AI | OpenAI 兼容 Chat Completions | 默认 Ollama `qwen2.5:7b`，可切换云端 |
 | 天气 | Open-Meteo + wttr.in（均免 Key） | 地理编码 + 日预报；主源失败自动切换备用源，全部失败时静默降级 |
 | 图标 | lucide-react 1.8 | 任务与习惯图标按名称映射 |
+| 后台提醒 | web-push 3 + Service Worker Push | 服务端进程内调度（20s 轮询、15 分钟补发窗口），`Task.reminderNotifiedFor` 原子认领 + `PushSubscription` 订阅表 |
 | 测试 | Vitest 3.2.7 + Testing Library + Playwright 1.65 | 单元 / 组件（jsdom）+ E2E（Windows 用本机 Edge，CI 用 chromium，`PW_CHANNEL` 可覆盖） |
 | 代码质量 | ESLint 9 + eslint-config-next、TypeScript 5 strict | `npm run lint`、`npm run typecheck`、`npm run build` |
 | CI | GitHub Actions | 迁移、lint、typecheck、错误码契约、测试、构建、体积预算 |
@@ -68,6 +70,7 @@ daymind-agent/
 │  │  ├─ Sidebar.tsx           # 桌面侧边导航
 │  │  ├─ TaskEditor.tsx        # 新建/编辑任务弹窗（含重复规则、子任务）
 │  │  ├─ WeatherCard.tsx       # 聊天页顶部天气卡片
+│  │  ├─ PushSetup.tsx         # 已授权时订阅 Web Push 并登记到服务端
 │  │  └─ PWASetup.tsx          # 生产环境注册 Service Worker
 │  ├─ login/                   # 登录/注册页（服务端判会话 + 客户端表单）
 │  ├─ store/                   # Zustand：useAppStore 组合 + slices/*（ui/auth/task/chat/preference/focus/editor）
@@ -98,7 +101,8 @@ daymind-agent/
 │  ├─ http.ts                  # 统一响应 envelope、请求体限制、写请求守卫、结构化日志
 │  ├─ errors.ts                # 错误码注册表（59 个）与 toErrorResponse
 │  ├─ observability.ts         # 请求级 requestId、耗时与脱敏日志
-│  ├─ rate-limit.ts            # 进程内固定窗口限流（chat / export 共用）
+│  ├─ rate-limit.ts            # 限流统一入口：Redis 固定窗口 + 进程内回退
+│  ├─ redis.ts                 # Redis 共享连接（按 REDIS_URL 懒连接，失败冷却 30s）
 │  ├─ repeat.ts                # 重复规则展开与日期偏移
 │  ├─ date.ts                  # 本地时区日期与时间工具
 │  ├─ chat/                    # AI 聊天核心逻辑（routes 只做编排）
@@ -113,14 +117,14 @@ daymind-agent/
 │  └─ *.test.ts                # Vitest 单元测试
 ├─ prisma/
 │  ├─ schema.prisma            # 14 个模型
-│  ├─ migrations/              # 13 个迁移
-│  └─ dev.db                   # 本地 SQLite（不提交）
+│  └─ migrations/              # Postgres 基线迁移（单份 init）
 ├─ public/
 │  ├─ icon-512.png             # PWA 图标
-│  └─ sw.js                    # 静态资源缓存 Service Worker
+│  └─ sw.js                    # 静态资源缓存 + Web Push 通知 Service Worker
 ├─ .github/workflows/ci.yml    # CI
 ├─ scripts/                    # check-error-codes.mjs / check-bundle-budget.mjs
 ├─ e2e/                        # Playwright 主链路 + 首屏体积门（独立 e2e.db + 本地 SMTP sink）
+├─ docker-compose.yml          # 本地 PostgreSQL 16
 ├─ playwright.config.ts
 ├─ instrumentation.ts          # 启动期 AI 配置校验与日志
 ├─ next.config.ts              # 安全响应头、experimental.workerThreads
@@ -136,6 +140,7 @@ daymind-agent/
 
 - Node.js 20+（CI 使用 Node 20）
 - npm 10+
+- PostgreSQL 16 + Redis 7（推荐 `docker compose up -d` 一键启动）
 - 可选的本地模型服务：Ollama（默认配置），或任意 OpenAI 兼容云端服务
 
 ### 1. 安装依赖
@@ -154,9 +159,14 @@ npm install
 - `DATABASE_URL` 由 Prisma CLI 读取，放在项目根目录的 `.env`。
 - `AI_*` 由 Next.js 运行时读取，放在 `.env.local`（Next.js 同时会读取 `.env`）。
 
+```bash
+docker compose up -d   # 启动本地 PostgreSQL 16 与 Redis 7（端口 5432 / 6379；5432 被占用时设 POSTGRES_PORT=5433）
+```
+
 ```dotenv
 # .env —— Prisma 读取
-DATABASE_URL="file:./dev.db"
+DATABASE_URL="postgresql://daymind:daymind@127.0.0.1:5432/daymind?schema=public"
+REDIS_URL="redis://127.0.0.1:6379/0"
 ```
 
 ```dotenv
@@ -182,7 +192,7 @@ npx prisma migrate deploy   # 应用已有迁移（推荐首次启动）
 npm run db:migrate
 ```
 
-数据库默认位于 `prisma/dev.db`。**每个新账号**首次访问 `GET /api/state` 会自动写入 3 条示例任务，首次访问 `GET /api/habits` 会自动写入 3 个示例习惯（用 `AppMeta` 标记，删光后不会重新塞回来）。
+本地开发库默认是 `docker-compose.yml` 中的 `daymind` 数据库（账号/密码 `daymind`，端口 `5432`，数据落在命名卷 `daymind_pgdata`）。**每个新账号**首次访问 `GET /api/state` 会自动写入 3 条示例任务，首次访问 `GET /api/habits` 会自动写入 3 个示例习惯（用 `AppMeta` 标记，删光后不会重新塞回来）。
 
 ### 4. 启动开发服务器
 
@@ -228,7 +238,8 @@ allowedDevOrigins: ['localhost', '127.0.0.1'],
 | `AI_API_URL` | 是 | 无 | OpenAI 兼容 Chat Completions 地址。可只填服务根地址或 `/v1`，`lib/env.ts` 会补全 `/chat/completions` |
 | `AI_API_KEY` | 本地可空 | 空字符串 | 本地 Ollama 不校验；非本地地址未配置 Key 时校验失败 |
 | `AI_MODEL` | 否 | `qwen2.5:7b` | 模型名，原样传给上游 |
-| `DATABASE_URL` | 是 | `file:./dev.db` | Prisma 数据源；相对路径以 `prisma/` 目录为基准 |
+| `DATABASE_URL` | 是 | `postgresql://daymind:daymind@127.0.0.1:5432/daymind?schema=public` | PostgreSQL 连接串（`docker-compose.yml` 默认值） |
+| `REDIS_URL` | 否 | 空（回退进程内限流） | Redis 连接串，如 `redis://127.0.0.1:6379/0`；配置后登录/注册/改密/发信、`/api/chat`、`/api/export` 的限流计数统一存 Redis，多实例共享；连接失败自动回退进程内限流并告警 |
 | `WEATHER_CITY` | 否 | `北京` | 天气默认城市；设置页填写城市后优先使用用户配置 |
 | `SMTP_HOST` | 否 | `smtp.qq.com` | SMTP 服务器；QQ 邮箱用默认值即可 |
 | `SMTP_PORT` | 否 | `465` | 465 = 直接 TLS，587 = STARTTLS |
@@ -237,6 +248,9 @@ allowedDevOrigins: ['localhost', '127.0.0.1'],
 | `SMTP_PASS` | 邮件功能必填 | 无 | 邮箱**授权码**，不是登录密码 |
 | `SMTP_FROM` | 否 | 同 `SMTP_USER` | 发件人展示名，QQ 邮箱要求发件地址与账号一致 |
 | `AUTH_SECRET` | 否 | 进程内随机 | 验证码 HMAC 密钥；固定后重启不会让未使用的验证码失效 |
+| `VAPID_PUBLIC_KEY` | 后台推送必填 | 空 | Web Push 公钥（base64url）；与私钥任一为空时后台推送不启用 |
+| `VAPID_PRIVATE_KEY` | 后台推送必填 | 空 | Web Push 私钥，属于敏感配置，不要提交到仓库 |
+| `VAPID_SUBJECT` | 否 | `mailto:admin@daymind.local` | VAPID 联系人标识（mailto: 或 https URL） |
 
 校验行为：
 
@@ -293,22 +307,11 @@ AUTH_SECRET=<node -e "console.log(require('crypto').randomBytes(32).toString('ba
 
 ```text
 prisma/migrations/
-├─ 20261024035200_init
-├─ 20261024140809_add_focus_sessions
-├─ 20261024142731_add_mood_logs
-├─ 20261024144326_add_habits_and_subtasks
-├─ 20261116183000_add_repeat_rule_and_reminder_sound
-├─ 20261116190000_add_preference_city
-├─ 20261117181000_add_app_meta
-├─ 20261117193000_add_auth                     # User / Session + 各表加 userId，旧数据归 legacy-owner
-├─ 20261117201000_preference_user_id_pk        # 偏好表改用 userId 做主键
-├─ 20261117204000_add_email_verification       # User.emailVerified + EmailToken
-├─ 20261117223000_add_username                 # User.username（登录账号，唯一）
-├─ 20261119140336_add_api_keys                 # ApiKey（外部智能体 Bearer 凭证）
-└─ 20261129130444_add_task_deletion            # TaskDeletion（AI 删除撤销快照）
+├─ 20261215202500_init                         # PostgreSQL 基线：全部 14 个模型一次建好
+└─ migration_lock.toml                         # provider = "postgresql"
 ```
 
-> 升级说明：`add_auth` 会把升级前的所有数据挂到一个不可登录的 `legacy-owner` 账号；**第一个注册的账号会在注册事务里整体接管**这些数据（含语调、城市、能量等偏好），随后删除占位账号。想保留旧数据，请在升级后立刻注册；如果想重新开始，可以注册第二个账号。
+> 迁移历史说明：切换到 PostgreSQL 时，旧的 SQLite 迁移 SQL 不能复用，已合并为一份 Postgres 基线迁移（历史迁移保留在 git 历史中）。旧 SQLite `prisma/dev.db` 中的数据不会自动导入 PostgreSQL，需要时用设置页导出 JSON 或写脚本按外键顺序导入。
 
 常用命令：
 
@@ -319,7 +322,7 @@ npx prisma migrate deploy   # 仅应用已有迁移（CI/生产）
 npx prisma generate         # 重新生成 Client（npm install 后自动执行）
 ```
 
-切换到 PostgreSQL 时，需要同时修改 `schema.prisma` 的 `provider` 与 `DATABASE_URL`，并为新数据库重新生成迁移；SQLite 的既有迁移 SQL 不能直接复用。
+当前 schema 与迁移已全部面向 PostgreSQL；新增迁移直接用 `npm run db:migrate` 生成。
 
 ## 测试与构建
 
@@ -349,7 +352,8 @@ npm run start:local   # 只监听 127.0.0.1，推荐
 - `lib/replyStream.test.ts`：流式 JSON 中 `reply` 字段的增量提取
 - `lib/chunkReminders.test.ts`：分段追提醒的到点判定与去重
 - `lib/http.test.ts`：写请求来源守卫、请求体大小限制与 JSON 解析
-- `lib/rate-limit.test.ts`：固定窗口限流、窗口重置与内存上限
+- `lib/rate-limit.test.ts`：固定窗口限流、窗口重置与内存上限；Redis Lua 计数与 key 前缀、reset；Redis 失败回退进程内
+- `lib/reminders/core.test.ts`：到期判定（完成/未到点/窗口过期/已推送）、推送载荷、订阅投递、无订阅不认领、多实例认领冲突、410/累计失败清理订阅
 - `lib/weather.test.ts`：天气代码映射、城市解析、缓存、超时与失败降级、提示词格式化
 - `lib/auth/password.test.ts`：scrypt 哈希格式、正误密码、随机盐、篡改哈希与参数上限
 - `lib/auth/credentials.test.ts`：邮箱归一化、密码长度策略、昵称与改密 schema
@@ -436,7 +440,7 @@ CI 使用占位的 AI 环境变量，不会真正调用模型服务。`e2e` job 
 
 `/api/chat` 的保护措施：
 
-- 按 用户 + IP 限流：每分钟 20 次（进程内 Map，单实例有效）
+- 按 用户 + IP 限流：每分钟 20 次（Redis 共享计数；未配置或故障时回退进程内 Map）
 - 请求体上限 32 KB
 - 上游超时：本地 120 秒 / 云端 30 秒
 - 仅在上游尚未输出任何增量时重试，最多 2 次
@@ -463,7 +467,7 @@ CI 使用占位的 AI 环境变量，不会真正调用模型服务。`e2e` job 
 
 ## 安全与部署
 
-账号体系是本机 SQLite 上的「个人账号」，不是面向公网的多租户认证服务。上线前的建议：
+账号体系是 PostgreSQL 上的「个人账号」，不是面向公网的多租户认证服务。上线前的建议：
 
 1. **默认只监听回环地址**：`npm run start:local`（等价于 `next start -H 127.0.0.1`）。需要局域网访问时再显式绑定网卡。
 2. **对外暴露时必须启用 HTTPS**：会话 cookie 会按请求协议自动加 `Secure`，反向代理要转发 `X-Forwarded-Proto`（以及 `Host` / `X-Forwarded-Host`，否则写请求的来源守卫会把请求判为跨站）。
@@ -471,21 +475,21 @@ CI 使用占位的 AI 环境变量，不会真正调用模型服务。`e2e` job 
 4. **没有双因素、没有异地登录告警**：账号只存在于本机；对外开放前建议在前面再加一层反向代理鉴权（Nginx basic auth、Cloudflare Access、Tailscale 等）。
 5. **验证码安全**：6 位数字、HMAC-SHA256 存储、10 分钟过期、最多 5 次尝试；发送按账号（3 封/10 分钟）与 IP（10 封/小时）限流，找回密码对不存在的邮箱静默返回成功，避免枚举账号。
 6. **响应头**：`next.config.ts` 统一下发 CSP（`frame-ancestors 'none'`、`object-src 'none'`）、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`，生产环境额外下发 HSTS，并关闭 `X-Powered-By`。
-7. **配置自检**：`instrumentation.ts` 在进程启动时校验 `AI_*` 与邮件配置，输出 `config_ok` / `config_error`，并带上 `mailConfigured`；`GET /api/health` 同步返回 `aiConfigured` / `mailConfigured`，便于探活。
-8. **备份**：设置页可导出当前账号的 JSON 全量备份；目前没有导入入口，恢复需要手动处理数据库或等待后续版本。
+7. **PostgreSQL 备份**：业务数据在 PostgreSQL 中，定期用 `pg_dump` 或云数据库快照备份；设置页的 JSON 导出只覆盖当前账号。
+8. **配置自检**：`instrumentation.ts` 在进程启动时校验 `AI_*` 与邮件配置，输出 `config_ok` / `config_error`，并带上 `mailConfigured`；`GET /api/health` 同步返回 `aiConfigured` / `mailConfigured`，便于探活。
+9. **导出**：设置页可导出当前账号的 JSON 全量备份；目前没有导入入口，恢复需要手动处理数据库或等待后续版本。
 
 ## 已知限制
 
 - **可访问性只覆盖关键路径**：登录/注册的 tab 语义与方向键、表单错误的 `aria-describedby`、提醒浮层的 live region 与按钮命名都有测试守着；其余界面未做完整审计（没跑 axe，也没有键盘全流程回归）。
 - **E2E 默认复用本机浏览器**：Windows 用 `channel: 'msedge'`（本机已装 Edge 即可），其它平台退回 `chromium`；可用 `PW_CHANNEL=chrome|msedge|chromium` 覆盖。CI 里装 chromium 后设 `PW_CHANNEL=chromium`。
-- **单实例**：账号存在本机 SQLite，会话与验证码也存本地；多实例部署需要把会话与验证码表换成共享数据库，并把进程内限流换成 Redis。
-- **限流为单进程内存实现**：登录 / 注册 / 改密、`/api/chat`、`/api/export` 都走进程内 Map，多实例部署需要替换为共享存储（如 Redis）。
+- **限流依赖 Redis（带回退）**：配置 `REDIS_URL` 后登录 / 注册 / 改密 / 发信、`/api/chat`、`/api/export` 的计数都存在 Redis，多实例共享；Redis 未配置或暂时不可用时会自动回退到进程内 Map（30 秒冷却后重连）。回退期间各实例独立计数，多实例下的保护会变弱，生产环境应保证 Redis 可用并监控回退日志 `[rate-limit] Redis 不可用`。
 - **AI 依赖外部服务**：本地 7B 模型推理较慢，偶尔会返回空回复或不合规 JSON；空回复会兜底为固定文案，不合规 JSON 不会改动任务。
 - **环境变量校验时机**：启动时会打日志、`/api/health` 会暴露状态，但为了不让本地单机应用起不来，配置错误**不会阻止进程启动**，真正的失败仍发生在首次对话。
 - **天气依赖外网**：优先请求 Open-Meteo（单次超时 4 秒），预报域名不可达时自动回退 wttr.in；全部失败只隐藏天气，不影响计划生成。
 - **重复任务按 30 天展开**：不是循环规则 + 例外模型；编辑单条只影响当天，暂不支持整组编辑。
-- **提醒依赖页面打开**：`ReminderWatcher` 每 30 秒轮询一次，只补发到期 5 分钟内的提醒；没有后台推送，页面关闭后不会提醒。
-- **PWA 安装入口只在生产环境出现**：开发环境不注册 Service Worker，`beforeinstallprompt` 不会触发；Service Worker 只缓存 `/_next/static` 与图标，不支持离线读写数据。
+- **后台提醒依赖服务端进程与 Web Push**：需要配置 `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`，且 DayMind 服务（Node 进程）持续运行；浏览器需支持 Push API 并授权通知（Chrome/Edge 桌面、安装为 PWA 的浏览器；iOS Safari 需添加到主屏幕）。服务端每 20 秒扫描，超过 15 分钟未补发的不再推送；分段追提醒（`chunkReminders`）仍只在页面打开时工作。Electron 桌面壳不订阅 Web Push，壳内页面依靠 `ReminderWatcher`。
+- **PWA 安装入口只在生产环境出现**：开发环境不注册 Service Worker，`beforeinstallprompt` 不会触发；Service Worker 只缓存 `/_next/static` 与图标，并处理 Web Push，不支持离线读写数据。
 - **只有导出，没有导入**：`/api/export` 可下载当前账号的 JSON 备份，尚未提供恢复入口。
 - **日历仅月视图**：界面上的「周」切换目前只是展示，不改变视图。
 - **`/api/state` 返回全部任务与最近 100 条对话**：多年使用后快照会变大，后续需要按时间窗口分页。

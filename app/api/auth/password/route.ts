@@ -14,7 +14,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const auth = await requireUser();
   if (!auth.user) return auth.response;
 
-  const rate = passwordLimiter.check(`password:${auth.user.id}`);
+  const rate = await passwordLimiter.check(`password:${auth.user.id}`);
   if (!rate.allowed) {
     return fail(429, 'RATE_LIMITED', `操作过于频繁，请 ${rate.retryAfter} 秒后再试`, {
       'Retry-After': String(rate.retryAfter),

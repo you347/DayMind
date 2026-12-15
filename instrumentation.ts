@@ -11,6 +11,14 @@ export async function register(): Promise<void> {
 
   const { EnvError, getAiEnv } = await import('./lib/env');
   const { isMailConfigured } = await import('./lib/mail/config');
+  const { startReminderScheduler } = await import('./lib/reminders/scheduler');
+
+  // 后台提醒调度随进程启动（VAPID 未配置时只打一条 push_disabled 日志）
+  try {
+    startReminderScheduler();
+  } catch (error) {
+    console.error('[startup] 提醒调度器启动失败', error);
+  }
 
   try {
     const env = getAiEnv();
