@@ -71,3 +71,6 @@ desktop/dist-build/
 build/daymind-template.db
 build/desktop-payload/
 deploy-server.log
+
+# WorkBuddy 本地记忆与工作日志，不入库
+.workbuddy/
